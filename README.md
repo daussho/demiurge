@@ -185,5 +185,4 @@ conventions and design boundaries.
 
 ## License
 
-No license has been specified yet. Until a license is added, publication of this
-repository does not grant permission to reuse or redistribute its contents.
+Distributed under the [MIT License](LICENSE).
