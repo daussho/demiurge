@@ -44,6 +44,8 @@ opencode:
 # Decision model is opt-in; configure endpoint and model before enabling.
 decision:
   enabled: false
+  base_url: http://127.0.0.1:11435
+  model: laya:multilingual
   debounce_seconds: 60
 `
 

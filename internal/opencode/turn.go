@@ -10,11 +10,14 @@ import (
 	"github.com/daussho/demiurge/internal/harness"
 )
 
-// LatestTurn reads a bounded page of newest messages, excluding reasoning and
-// tool output. Missing or incomplete turns are never treated as results.
-func (c *Client) LatestTurn(ctx context.Context, id string) (harness.Turn, error) {
+// RecentTurns reads completed turns newest-first, excluding reasoning and tool
+// output. Missing or incomplete latest turns are never treated as results.
+func (c *Client) RecentTurns(ctx context.Context, id string, limit int) ([]harness.Turn, error) {
 	if !sessionID.MatchString(id) {
-		return harness.Turn{}, ErrInvalidID
+		return nil, ErrInvalidID
+	}
+	if limit < 1 || limit > 5 {
+		return nil, fmt.Errorf("%w: turn limit must be 1-5", ErrUnavailable)
 	}
 	var result struct {
 		Data []struct {
@@ -33,17 +36,21 @@ func (c *Client) LatestTurn(ctx context.Context, id string) (harness.Turn, error
 	}
 	path := "/api/session/" + url.PathEscape(id) + "/message?limit=100&order=desc"
 	if err := c.call(ctx, http.MethodGet, path, nil, &result); err != nil {
-		return harness.Turn{}, err
+		return nil, err
 	}
-	var turn harness.Turn
+	var turns []harness.Turn
+	var turn *harness.Turn
 	for _, msg := range result.Data {
 		switch msg.Type {
 		case "assistant":
-			if turn.ID != "" {
+			if turn != nil {
 				continue
 			}
 			if msg.ID == "" || msg.Time.Completed == nil || msg.Finish != "stop" {
-				return harness.Turn{}, fmt.Errorf("%w: latest assistant message is incomplete", ErrUnavailable)
+				if len(turns) == 0 {
+					return nil, fmt.Errorf("%w: latest assistant message is incomplete", ErrUnavailable)
+				}
+				continue
 			}
 			var parts []string
 			for _, part := range msg.Content {
@@ -51,18 +58,31 @@ func (c *Client) LatestTurn(ctx context.Context, id string) (harness.Turn, error
 					parts = append(parts, part.Text)
 				}
 			}
-			turn.ID = msg.ID
-			turn.AssistantFinal = strings.Join(parts, "\n")
-			if strings.TrimSpace(turn.AssistantFinal) == "" {
-				return harness.Turn{}, fmt.Errorf("%w: latest assistant message has no text", ErrUnavailable)
+			text := strings.Join(parts, "\n")
+			if strings.TrimSpace(text) == "" {
+				if len(turns) == 0 {
+					return nil, fmt.Errorf("%w: latest assistant message has no text", ErrUnavailable)
+				}
+				continue
 			}
+			turn = &harness.Turn{ID: msg.ID, AssistantFinal: text}
 		case "user":
-			if turn.ID == "" {
-				return harness.Turn{}, fmt.Errorf("%w: latest user message has no completed response", ErrUnavailable)
+			if turn == nil {
+				if len(turns) == 0 {
+					return nil, fmt.Errorf("%w: latest user message has no completed response", ErrUnavailable)
+				}
+				continue
 			}
 			turn.UserMessage = msg.Text
-			return turn, nil
+			turns = append(turns, *turn)
+			turn = nil
+			if len(turns) == limit {
+				return turns, nil
+			}
 		}
 	}
-	return harness.Turn{}, fmt.Errorf("%w: no complete recent turn", ErrUnavailable)
+	if len(turns) == 0 {
+		return nil, fmt.Errorf("%w: no complete recent turn", ErrUnavailable)
+	}
+	return turns, nil
 }

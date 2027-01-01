@@ -18,8 +18,9 @@ type Project = { id: number; workspace_id: number; name: string };
 type Task = { id: number; workspace_id: number; project_id: number | null; title: string; description: string; lifecycle: Lifecycle };
 type Activity = { id: number; kind: string; created_at: string; actor: string };
 type Runtime = 'RUNNING' | 'IDLE' | 'ERROR' | 'UNKNOWN';
-type SessionStatus = { task_id: number; runtime: Runtime; permissions: number; forms: number };
-type Session = { id: number; harness_type: string; external_id: string; instance_key: string; working_directory: string; state: 'PENDING' | 'BOUND'; runtime: Runtime; permissions: number; forms: number };
+type Outcome = 'NEEDS_INPUT' | 'RESULT_READY' | 'NO_ACTION' | 'UNKNOWN' | '';
+type SessionStatus = { task_id: number; runtime: Runtime; permissions: number; forms: number; outcome: Outcome; confidence: number };
+type Session = { id: number; harness_type: string; external_id: string; instance_key: string; working_directory: string; state: 'PENDING' | 'BOUND'; runtime: Runtime; permissions: number; forms: number; outcome: Outcome; confidence: number };
 type Harness = { type: string; instance_key: string };
 type Editor = 'workspace' | 'project' | 'task';
 
@@ -123,6 +124,15 @@ function App() {
       setRevision(value => value + 1);
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function retryDecision(session: Session) {
+    try {
+      await request<{ status: string }>(`/tasks/${task!.id}/sessions/${session.id}/decision/retry`, 'POST');
+      setRevision(value => value + 1);
+    } catch (err) {
+      setError((err as Error).message);
     }
   }
 
@@ -248,7 +258,7 @@ function App() {
             return <section key={status} className="column" aria-label={labels[status]}>
               <h2><Badge tone={status}>{labels[status]}</Badge> <span className="muted">{cards.length}</span></h2>
               {cards.map(item => {
-                const runtime = boardRuntime(sessionStatuses.filter(status => status.task_id === item.id));
+                const runtime = boardRuntime(sessionStatuses.filter(status => status.task_id === item.id), item.lifecycle === 'IN_PROGRESS');
                 return <TaskCard key={item.id} selected={item.id === taskID} onSelect={() => setTaskID(item.id)}
                 meta={`#${item.id}${!workspace ? ` · ${workspaces.find(w => w.id === item.workspace_id)?.name ?? ''}` : ''}`}
                 title={item.title}><RuntimeBadge state={runtime.state}>{runtime.label}</RuntimeBadge></TaskCard>;
@@ -283,7 +293,14 @@ function App() {
           {sessions.length === 0 && <p className="muted">No linked session.</p>}
           {sessions.map(session => <div key={session.id}>
             <p><strong>{session.harness_type}</strong> · {session.external_id}</p>
-            {session.state === 'BOUND' ? <RuntimeBadge state={session.runtime.toLowerCase() as 'running' | 'idle' | 'unknown' | 'error'}>Agent {session.runtime.toLowerCase()}</RuntimeBadge> : <Badge>Creation pending</Badge>}
+            {session.state === 'BOUND' ? <>
+              <RuntimeBadge state={session.runtime.toLowerCase() as 'running' | 'idle' | 'unknown' | 'error'}>Agent {session.runtime.toLowerCase()}</RuntimeBadge>
+              {task.lifecycle === 'IN_PROGRESS' && session.outcome === 'RESULT_READY' && <Badge tone="COMPLETED">Need Review</Badge>}
+              {task.lifecycle === 'IN_PROGRESS' && session.outcome === 'NEEDS_INPUT' && <Badge tone="NEEDS_INPUT">Need Action</Badge>}
+              {task.lifecycle === 'IN_PROGRESS' && session.outcome === 'UNKNOWN' && <RuntimeBadge state="unknown">Decision uncertain</RuntimeBadge>}
+              {task.lifecycle === 'IN_PROGRESS' && session.runtime === 'IDLE' && session.permissions + session.forms === 0 &&
+                <Button disabled={busy} onClick={() => void retryDecision(session)}>Evaluate latest turns</Button>}
+            </> : <Badge>Creation pending</Badge>}
             {session.state === 'BOUND' && session.permissions + session.forms > 0 && <p className="muted">Needs input: {session.permissions} permission, {session.forms} question</p>}
             <p className="muted">{session.working_directory}</p>
             {session.state === 'BOUND' && session.harness_type === 'opencode' && <>
@@ -349,10 +366,13 @@ function App() {
   </>;
 }
 
-function boardRuntime(statuses: SessionStatus[]): { state: 'running' | 'idle' | 'unknown' | 'error' | 'action'; label: string } {
+function boardRuntime(statuses: SessionStatus[], active: boolean): { state: 'running' | 'idle' | 'unknown' | 'error' | 'action'; label: string } {
   if (!statuses.length) return { state: 'unknown', label: 'No monitored session' };
-  const pending = statuses.reduce((total, s) => total + s.permissions + s.forms, 0);
+  const pending = active ? statuses.reduce((total, s) => total + s.permissions + s.forms, 0) : 0;
   if (pending) return { state: 'action', label: `Needs input · ${pending}` };
+  if (active && statuses.some(s => s.outcome === 'NEEDS_INPUT')) return { state: 'action', label: 'Need Action' };
+  if (active && statuses.some(s => s.outcome === 'RESULT_READY')) return { state: 'action', label: 'Need Review' };
+  if (active && statuses.some(s => s.outcome === 'UNKNOWN')) return { state: 'unknown', label: 'Decision uncertain' };
   if (statuses.some(s => s.runtime === 'ERROR')) return { state: 'error', label: 'Session error' };
   if (statuses.some(s => s.runtime === 'RUNNING')) return { state: 'running', label: 'Agent running' };
   if (statuses.some(s => s.runtime === 'UNKNOWN')) return { state: 'unknown', label: 'Runtime unknown' };

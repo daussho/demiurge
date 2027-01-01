@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/daussho/demiurge/internal/decision"
 	"github.com/daussho/demiurge/internal/harness"
 	"github.com/daussho/demiurge/internal/monitor"
 	"github.com/daussho/demiurge/internal/store"
@@ -34,18 +35,22 @@ type api struct {
 // Options configures the HTTP API. Store, Authority and SPA are required.
 // A nil MonitorContext disables monitoring; otherwise cancellation stops it.
 type Options struct {
-	Store           *store.Store
-	Authority       string
-	SPA             http.Handler
-	Adapters        []harness.Adapter
-	AgentCredential string
-	MonitorContext  context.Context
+	Store             *store.Store
+	Authority         string
+	SPA               http.Handler
+	Adapters          []harness.Adapter
+	AgentCredential   string
+	MonitorContext    context.Context
+	DecisionEvaluator decision.Evaluator
+	DecisionDebounce  time.Duration
 }
 
 func New(options Options) http.Handler {
 	a := &api{store: options.Store, feeds: make(map[chan struct{}]struct{}), adapters: append([]harness.Adapter(nil), options.Adapters...)}
 	if options.MonitorContext != nil {
-		a.monitor = monitor.New(options.Store, options.Adapters, a.broadcast)
+		a.monitor = monitor.New(options.Store, options.Adapters, a.broadcast, monitor.DecisionConfig{
+			Evaluator: options.DecisionEvaluator, Debounce: options.DecisionDebounce,
+		})
 		a.monitor.Start(options.MonitorContext)
 	}
 	r := chi.NewRouter()
@@ -66,6 +71,7 @@ func New(options Options) http.Handler {
 		r.Post("/tasks/{id}/start", a.startTask)
 		r.Post("/tasks/{id}/sessions", a.bindSession)
 		r.Post("/tasks/{id}/sessions/new", a.newSession)
+		r.Post("/tasks/{id}/sessions/{sessionID}/decision/retry", a.retryDecision)
 		r.Post("/tasks/{id}/sessions/{sessionID}/retry", a.retrySession)
 		r.Post("/tasks/{id}/sessions/{sessionID}/viewer", a.sessionViewer)
 		r.Get("/harnesses", a.harnesses)

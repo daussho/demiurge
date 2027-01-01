@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/daussho/demiurge/internal/config"
+	"github.com/daussho/demiurge/internal/decision"
 	"github.com/daussho/demiurge/internal/harness"
 	"github.com/daussho/demiurge/internal/httpapi"
 	"github.com/daussho/demiurge/internal/opencode"
@@ -85,9 +86,6 @@ func serve(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if settings.Decision.Enabled {
-		return errors.New("decision model integration is not yet available; set decision.enabled to false")
-	}
 	credential, err := config.AgentCredential(dir)
 	if err != nil {
 		return err
@@ -111,11 +109,26 @@ func serve(ctx context.Context) error {
 	if code != nil {
 		adapters = append(adapters, harness.Adapter{Type: "opencode", InstanceKey: instanceKey, Client: code})
 	}
+	var decisionEvaluator decision.Evaluator
+	var decisionDebounce time.Duration
+	if settings.Decision.Enabled {
+		apiKey := ""
+		if settings.Decision.APIKeyEnv != "" {
+			apiKey = os.Getenv(settings.Decision.APIKeyEnv)
+		}
+		decisionClient, err := decision.New(settings.Decision.BaseURL, settings.Decision.Model, apiKey)
+		if err != nil {
+			return err
+		}
+		decisionEvaluator = decisionClient
+		decisionDebounce = time.Duration(settings.Decision.DebounceSeconds) * time.Second
+	}
 	server := &http.Server{
 		Addr: config.Address,
 		Handler: httpapi.New(httpapi.Options{
 			Store: db, Authority: config.Address, SPA: web.Handler(),
 			Adapters: adapters, AgentCredential: credential, MonitorContext: ctx,
+			DecisionEvaluator: decisionEvaluator, DecisionDebounce: decisionDebounce,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,

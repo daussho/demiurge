@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/daussho/demiurge/internal/decision"
 	"github.com/daussho/demiurge/internal/harness"
 	"github.com/daussho/demiurge/internal/store"
 )
@@ -16,6 +17,41 @@ type fakeBindings struct{ sessions []store.Session }
 func (f fakeBindings) BoundSessions(context.Context) ([]store.Session, error) { return f.sessions, nil }
 func (f fakeBindings) SyncAttention(context.Context, int64, []string, []string) error {
 	return nil
+}
+
+type decisionBindings struct {
+	fakeBindings
+	task  store.Task
+	saved chan store.DecisionCheckpoint
+}
+
+func (f *decisionBindings) DecisionTask(context.Context, int64) (store.Task, int64, error) {
+	return f.task, 7, nil
+}
+func (f *decisionBindings) SaveDecision(_ context.Context, _ int64, revision int64, turn, outcome, model string, confidence float64) (bool, error) {
+	if revision != 7 {
+		return false, nil
+	}
+	select {
+	case f.saved <- store.DecisionCheckpoint{TurnID: turn, Outcome: outcome, Model: model, Confidence: confidence}:
+	default:
+	}
+	return true, nil
+}
+func (f *decisionBindings) LatestDecision(context.Context, int64) (store.DecisionCheckpoint, error) {
+	return store.DecisionCheckpoint{}, nil
+}
+
+type decisionMonitor struct{ turn string }
+
+func (f *decisionMonitor) Snapshot(context.Context, string) (harness.Snapshot, error) {
+	return harness.Snapshot{Runtime: "RUNNING"}, nil
+}
+func (f *decisionMonitor) Stream(context.Context, func() error, func(harness.Observation)) error {
+	return nil
+}
+func (f *decisionMonitor) RecentTurns(context.Context, string, int) ([]harness.Turn, error) {
+	return []harness.Turn{{ID: f.turn, UserMessage: "do", AssistantFinal: "done"}}, nil
 }
 
 type fakeMonitor struct {
@@ -150,4 +186,38 @@ func TestEventBufferOverflowInvalidates(t *testing.T) {
 	default:
 		t.Fatal("overflow did not request reconciliation")
 	}
+}
+
+func TestIdleSessionSchedulesDecision(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	db := &decisionBindings{
+		fakeBindings: fakeBindings{sessions: []store.Session{{ID: 1, TaskID: 2, HarnessType: "test", InstanceKey: "server", ExternalID: "ses_one", State: "BOUND"}}},
+		task:         store.Task{ID: 2, Lifecycle: "IN_PROGRESS", Title: "test"},
+		saved:        make(chan store.DecisionCheckpoint, 1),
+	}
+	client := &decisionMonitor{turn: "turn-1"}
+	evaluator := evaluatorMonitor(func(context.Context, decision.Input) (decision.Result, error) {
+		return decision.Result{Outcome: "RESULT_READY", Model: "laya:multilingual", Confidence: .8}, nil
+	})
+	w := &worker{kind: "test", instance: "server", client: client, db: db, notify: func() {},
+		refresh: make(chan struct{}, 1), states: map[string]*state{}, scheduler: decision.NewScheduler(time.Millisecond, evaluator)}
+	w.ctx = ctx
+	w.connected = true
+	w.states["ses_one"] = &state{sessionID: 1, runtime: "RUNNING", permissions: map[string]bool{}, forms: map[string]bool{}}
+	w.observe(harness.Observation{SessionID: "ses_one", Runtime: "IDLE"})
+	select {
+	case checkpoint := <-db.saved:
+		if checkpoint.TurnID != "turn-1" || checkpoint.Outcome != "RESULT_READY" {
+			t.Fatalf("checkpoint = %+v", checkpoint)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("decision was not saved")
+	}
+}
+
+type evaluatorMonitor func(context.Context, decision.Input) (decision.Result, error)
+
+func (f evaluatorMonitor) Evaluate(ctx context.Context, input decision.Input) (decision.Result, error) {
+	return f(ctx, input)
 }

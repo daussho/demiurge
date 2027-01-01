@@ -28,12 +28,20 @@ func TestEvaluateTypedDecision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := client.Evaluate(t.Context(), Input{Task: Task{Title: "Task"}, LatestTurn: Turn{ID: "turn-1"}})
+	result, err := client.Evaluate(t.Context(), Input{Task: Task{Title: "Task"}, RecentTurns: []Turn{{ID: "turn-1"}}})
 	if err != nil || result.Outcome != "RESULT_READY" || result.Model != "laya:en" || result.Confidence != .8 {
 		t.Fatalf("result = %+v, %v", result, err)
 	}
-	if _, err := client.Evaluate(t.Context(), Input{LatestTurn: Turn{ID: "t", UserMessage: strings.Repeat("x", 8193)}}); err == nil {
-		t.Fatal("oversized input accepted")
+	bounded := BoundInput(Input{RecentTurns: []Turn{{ID: "t", UserMessage: strings.Repeat("x", 1025)}}})
+	if got := len([]rune(bounded.RecentTurns[0].UserMessage)); got != 100 {
+		t.Fatalf("user message was not bounded: %d runes", got)
+	}
+	if _, err := client.Evaluate(t.Context(), Input{RecentTurns: []Turn{
+		{ID: "one", UserMessage: strings.Repeat("x", 190), AssistantFinal: strings.Repeat("x", 380)},
+		{ID: "two", UserMessage: strings.Repeat("x", 190), AssistantFinal: strings.Repeat("x", 380)},
+		{ID: "three", UserMessage: strings.Repeat("x", 190), AssistantFinal: strings.Repeat("x", 380)},
+	}}); err != nil {
+		t.Fatalf("bounded aggregate rejected: %v", err)
 	}
 }
 
@@ -54,7 +62,7 @@ func TestEvaluateRejectsInvalidResponses(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := client.Evaluate(t.Context(), Input{LatestTurn: Turn{ID: "t"}}); err == nil {
+			if _, err := client.Evaluate(t.Context(), Input{RecentTurns: []Turn{{ID: "t"}}}); err == nil {
 				t.Fatal("invalid result accepted")
 			}
 		})
@@ -70,7 +78,7 @@ func TestEvaluateRejectsInvalidResponses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := client.Evaluate(t.Context(), Input{LatestTurn: Turn{ID: "t"}}); err == nil {
+	if _, err := client.Evaluate(t.Context(), Input{RecentTurns: []Turn{{ID: "t"}}}); err == nil {
 		t.Fatal("redirect accepted")
 	}
 }

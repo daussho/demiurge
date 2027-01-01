@@ -306,6 +306,28 @@ func (a *api) sessionViewer(w http.ResponseWriter, r *http.Request) {
 	write(w, http.StatusOK, map[string]string{"url": address})
 }
 
+func (a *api) retryDecision(w http.ResponseWriter, r *http.Request) {
+	taskID, ok := parseID(w, chi.URLParam(r, "id"), false)
+	if !ok {
+		return
+	}
+	sessionID, ok := parseID(w, chi.URLParam(r, "sessionID"), false)
+	if !ok {
+		return
+	}
+	session, err := a.store.Session(r.Context(), taskID, sessionID)
+	if err != nil {
+		respond(w, 0, nil, err)
+		return
+	}
+	if session.State != "BOUND" || a.monitor == nil || !a.monitor.Retry(session) {
+		write(w, http.StatusConflict, map[string]string{"error": "decision evaluation is unavailable; session must be monitored and idle with no pending input"})
+		return
+	}
+	a.broadcast()
+	write(w, http.StatusAccepted, map[string]string{"status": "scheduled"})
+}
+
 func (a *api) completeSession(w http.ResponseWriter, r *http.Request, session store.Session, adapter harness.Adapter) {
 	ctx := r.Context()
 	task, err := a.store.Task(ctx, session.TaskID)

@@ -67,13 +67,15 @@ Use SQLite foreign keys, a busy timeout, short transactions, and safe SQLite bac
   cleared on disconnect. Reconciliation buffers events while reading snapshots,
   and unverified sessions remain unknown. Confirmed attention request identities
   and their significant activities are stored transactionally; disconnect alone
-  does not resolve them. These observations never alter lifecycle. Decision-model
-  evaluation is not implemented.
-- The planned decision client uses Ollaya typed decisions, with no generated
-  summary or tools. Disable evaluation by default and use a configurable
-  **60-second** debounce when enabled. Explicit attention signals bypass
-  inference. New work, disconnects and lifecycle changes must invalidate stale
-  evaluations; the daemon integration is not implemented yet.
+  does not resolve them. These observations never alter lifecycle.
+- The decision client uses Ollaya typed decisions, with no generated summary
+  or tools. It evaluates at most the latest three completed user/assistant
+  turns, bounded before inference. Disable evaluation by default; the sample
+  configuration uses local `laya:multilingual` and a **60-second** per-session
+  debounce. Explicit attention signals bypass inference. New work, disconnects,
+  turn changes and lifecycle changes invalidate stale evaluations. Checkpoints
+  are idempotent per session/turn and are stored with activity transactionally.
+  They may derive Need Action or Need Review but never change lifecycle.
 
 ## HTTP endpoint convention
 
@@ -86,7 +88,7 @@ Use plural names for resource collections, lowercase kebab-case for path segment
 | Workspaces | `GET /workspaces`, `POST /workspaces`, `PATCH /workspaces/{id}` |
 | Projects | `GET /projects`, `POST /projects` |
 | Tasks | `GET /tasks`, `POST /tasks`, `GET /tasks/{id}`, `PATCH /tasks/{id}` |
-| Task execution and history | `POST /tasks/{id}/start`, `POST /tasks/{id}/sessions`, `GET /tasks/{id}/activities` |
+| Task execution and history | `POST /tasks/{id}/start`, `POST /tasks/{id}/sessions`, `POST /tasks/{id}/sessions/{sessionID}/decision/retry`, `GET /tasks/{id}/activities` |
 | Sessions | `POST /sessions/{id}/ack`, `POST /sessions/{id}/abort` |
 | Harness selection | `GET /harnesses`; `POST /tasks/{id}/sessions/new` with harness type, instance key and an idempotency request key; `POST /tasks/{id}/sessions/{sessionID}/retry` |
 | Board | `GET /board/events` for UI SSE |

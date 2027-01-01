@@ -43,7 +43,8 @@ func TestLoadDefaultsAndPreservesConfig(t *testing.T) {
 func TestDecisionConfigDefaultsAndValidation(t *testing.T) {
 	dir := t.TempDir()
 	cfg, err := Load(dir)
-	if err != nil || cfg.Decision.Enabled || cfg.Decision.DebounceSeconds != 60 {
+	if err != nil || cfg.Decision.Enabled || cfg.Decision.DebounceSeconds != 60 ||
+		cfg.Decision.BaseURL != "http://127.0.0.1:11435" || cfg.Decision.Model != "laya:multilingual" {
 		t.Fatalf("decision defaults = %+v, %v", cfg.Decision, err)
 	}
 	path := filepath.Join(dir, "config.yaml")
