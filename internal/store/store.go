@@ -275,13 +275,24 @@ func (s *Store) Task(ctx context.Context, id int64) (Task, error) {
 	return taskByID(ctx, s.db, id)
 }
 
+type actorKey struct{}
+
+// WithAgentActor marks activity produced through the restricted agent API.
+func WithAgentActor(ctx context.Context) context.Context {
+	return context.WithValue(ctx, actorKey{}, true)
+}
+
 func logActivity(ctx context.Context, tx *sql.Tx, id int64, kind string, details any) error {
 	payload, err := json.Marshal(details)
 	if err != nil {
 		return err
 	}
+	actor := "user"
+	if ctx.Value(actorKey{}) == true {
+		actor = "agent"
+	}
 	_, err = sq.Insert("task_activities").Columns("task_id", "actor", "kind", "details_json").
-		Values(id, "user", kind, string(payload)).RunWith(tx).ExecContext(ctx)
+		Values(id, actor, kind, string(payload)).RunWith(tx).ExecContext(ctx)
 	return err
 }
 

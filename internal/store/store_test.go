@@ -118,3 +118,46 @@ func TestBackupBeforeSessionMigration(t *testing.T) {
 		t.Fatalf("backup data = %q, %v", name, err)
 	}
 }
+
+func TestExistingSessionMigratesToOpenCode(t *testing.T) {
+	ctx := t.Context()
+	root := t.TempDir()
+	path := filepath.Join(root, "existing.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, filename := range []string{"migrations/00001_board.sql", "migrations/00002_sessions.sql"} {
+		script, err := migrations.ReadFile(filename)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.ExecContext(ctx, strings.Split(string(script), "-- +goose Down")[0]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err = db.ExecContext(ctx, `CREATE TABLE goose_db_version (id INTEGER PRIMARY KEY, version_id INTEGER NOT NULL, is_applied INTEGER NOT NULL, tstamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
+		INSERT INTO goose_db_version(version_id,is_applied) VALUES (0,1), (1,1), (2,1);
+		INSERT INTO workspaces(name,root_dir) VALUES ('Work','/example');
+		INSERT INTO tasks(workspace_id,title) VALUES (1,'Task');
+		INSERT INTO sessions(task_id,instance_key,external_id,working_directory,state) VALUES (1,'server','ses_existing','/example','BOUND');`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	upgraded, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer upgraded.Close()
+	sessions, err := upgraded.Sessions(ctx, 1)
+	if err != nil || len(sessions) != 1 || sessions[0].HarnessType != "opencode" || sessions[0].ExternalID != "ses_existing" {
+		t.Fatalf("migrated sessions = %+v, %v", sessions, err)
+	}
+	backups, _ := filepath.Glob(path + ".before-migration-*")
+	if len(backups) != 1 {
+		t.Fatalf("expected one backup, got %v", backups)
+	}
+}

@@ -1,0 +1,100 @@
+package opencode
+
+import (
+	"context"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+)
+
+func TestConnectOrStartDoesNotOwnExistingServer(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/info" {
+			_, _ = w.Write([]byte(`{"version":"2.6.7"}`))
+		}
+	}))
+	defer server.Close()
+	client, owned, err := ConnectOrStart(t.Context(), server.URL, "", true)
+	if err != nil || client == nil || owned != nil {
+		t.Fatalf("client %v owned %v err %v", client, owned, err)
+	}
+	owned.Close()
+	if err := client.Verify(t.Context()); err != nil {
+		t.Fatal("external server was stopped:", err)
+	}
+}
+
+func TestRealServerAutoSpawn(t *testing.T) {
+	if os.Getenv("DEMI_TEST_OPENCODE") != "1" {
+		t.Skip("set DEMI_TEST_OPENCODE=1 to run isolated OpenCode integration")
+	}
+	if _, err := exec.LookPath("opencode"); err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	for _, key := range []string{"DATA", "CONFIG", "CACHE", "STATE"} {
+		t.Setenv("XDG_"+key+"_HOME", filepath.Join(root, key))
+	}
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := "http://" + listener.Addr().String()
+	listener.Close()
+	client, owned, err := ConnectOrStart(t.Context(), address, "", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer owned.Close()
+	if owned == nil {
+		t.Fatal("expected owned server")
+	}
+	if err := client.Verify(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	session, err := client.CreateSession(t.Context(), client.NewSessionID(), "Exploration", root)
+	if err != nil || session.WorkingDirectory != root {
+		t.Fatalf("session = %+v, %v", session, err)
+	}
+	viewerURL, err := client.ViewerURL(t.Context(), session.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target, err := url.Parse(viewerURL)
+	if err != nil || target.Query().Get("session") != session.ID {
+		t.Fatalf("viewer session URL = %q, %v", viewerURL, err)
+	}
+	fragment, err := url.ParseQuery(target.Fragment)
+	if err != nil || fragment.Get("pair") == "" {
+		t.Fatalf("viewer pairing fragment = %q, %v", target.Fragment, err)
+	}
+	owned.Close()
+	if err := client.Verify(t.Context()); err == nil {
+		t.Fatal("owned server did not stop")
+	}
+}
+
+func TestConnectOrStartOccupiedPortAndDisabled(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+	}))
+	defer server.Close()
+	if _, owned, err := ConnectOrStart(t.Context(), server.URL, "", true); err == nil || owned != nil {
+		t.Fatalf("must not spawn on occupied port: %v", err)
+	}
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := "http://" + listener.Addr().String()
+	listener.Close()
+	client, owned, err := ConnectOrStart(context.Background(), address, "", false)
+	if err != nil || client == nil || owned != nil {
+		t.Fatalf("disabled spawn: %v", err)
+	}
+}

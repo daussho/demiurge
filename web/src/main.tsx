@@ -17,7 +17,8 @@ type Workspace = { id: number; name: string; root_dir: string };
 type Project = { id: number; workspace_id: number; name: string };
 type Task = { id: number; workspace_id: number; project_id: number | null; title: string; description: string; lifecycle: Lifecycle };
 type Activity = { id: number; kind: string; created_at: string; actor: string };
-type Session = { id: number; external_id: string; instance_key: string; working_directory: string; state: 'PENDING' | 'BOUND' };
+type Session = { id: number; harness_type: string; external_id: string; instance_key: string; working_directory: string; state: 'PENDING' | 'BOUND' };
+type Harness = { type: string; instance_key: string };
 type Editor = 'workspace' | 'project' | 'task';
 
 const transitions: Record<Lifecycle, Lifecycle[]> = {
@@ -34,6 +35,8 @@ function App() {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [activities, setActivities] = useState<Activity[]>([]);
   const [sessions, setSessions] = useState<Session[]>([]);
+  const [harnesses, setHarnesses] = useState<Harness[]>([]);
+  const [selectedHarness, setSelectedHarness] = useState('');
   const [sessionID, setSessionID] = useState('');
   const [workspaceID, setWorkspaceID] = useState(0);
   const [projectID, setProjectID] = useState(0);
@@ -49,6 +52,7 @@ function App() {
   const visible = tasks.filter(task => (!workspaceID ? task.lifecycle === 'IN_PROGRESS' : task.workspace_id === workspaceID)
     && (!projectID || task.project_id === projectID));
   const task = visible.find(item => item.id === taskID);
+  const adapter = harnesses.find(item => JSON.stringify([item.type, item.instance_key]) === selectedHarness);
 
   useEffect(() => {
     const events = new EventSource(`${apiPrefix}/board/events`);
@@ -61,11 +65,14 @@ function App() {
   useEffect(() => {
     const controller = new AbortController();
     const get = <T,>(path: string) => request<T>(path, 'GET', undefined, controller.signal);
-    Promise.all([get<Workspace[]>('/workspaces'), get<Project[]>('/projects'), get<Task[]>('/tasks')])
-      .then(([nextWorkspaces, nextProjects, nextTasks]) => {
+    Promise.all([get<Workspace[]>('/workspaces'), get<Project[]>('/projects'), get<Task[]>('/tasks'), get<Harness[]>('/harnesses')])
+      .then(([nextWorkspaces, nextProjects, nextTasks, nextHarnesses]) => {
         setWorkspaces(nextWorkspaces);
         setProjects(nextProjects);
         setTasks(nextTasks);
+        setHarnesses(nextHarnesses);
+        setSelectedHarness(current => nextHarnesses.some(item => JSON.stringify([item.type, item.instance_key]) === current) ? current :
+          nextHarnesses.length ? JSON.stringify([nextHarnesses[0].type, nextHarnesses[0].instance_key]) : '');
       })
       .catch(err => { if (!controller.signal.aborted) setError(err.message); });
     return () => controller.abort();
@@ -92,17 +99,52 @@ function App() {
     setTaskID(0);
   }
 
-  async function sessionAction(path: string, data?: unknown) {
+  async function sessionAction(path: string, data?: unknown, openAfter = false) {
     setError('');
+    const viewer = openAfter ? window.open('about:blank', '_blank') : null;
+    if (openAfter && !viewer) {
+      setError('The browser blocked the new tab. Allow pop-ups and try again.');
+      return;
+    }
+    if (viewer) viewer.opener = null;
     setBusy(true);
     try {
-      await request(path, 'POST', data);
+      const result = await request<Session>(path, 'POST', data);
+      if (viewer) await navigateViewer(result, viewer);
       setSessionID('');
       setRevision(value => value + 1);
     } catch (err) {
+      viewer?.close();
       setError((err as Error).message);
+      setRevision(value => value + 1);
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function navigateViewer(session: Session, viewer: Window) {
+    const result = await request<{ url: string }>(`/tasks/${task!.id}/sessions/${session.id}/viewer`, 'POST');
+    const target = new URL(result.url);
+    if (target.origin !== new URL(session.instance_key).origin || target.pathname !== '/' ||
+      target.searchParams.get('session') !== session.external_id ||
+      !new URLSearchParams(target.hash.slice(1)).get('pair')) {
+      throw new Error('Invalid viewer URL.');
+    }
+    viewer.location.replace(target.href);
+  }
+
+  async function openViewer(session: Session) {
+    const viewer = window.open('about:blank', '_blank');
+    if (!viewer) {
+      setError('The browser blocked the new tab. Allow pop-ups and try again.');
+      return;
+    }
+    viewer.opener = null;
+    try {
+      await navigateViewer(session, viewer);
+    } catch (err) {
+      viewer.close();
+      setError((err as Error).message);
     }
   }
 
@@ -230,21 +272,42 @@ function App() {
           {transitions[task.lifecycle].map(value => <option key={value} value={value}>{labels[value]}</option>)}
         </select></Field>
         <div className="activity">
-          <p className="eyebrow">OpenCode sessions</p>
+          <p className="eyebrow">Sessions</p>
           {sessions.length === 0 && <p className="muted">No linked session.</p>}
           {sessions.map(session => <div key={session.id}>
-            <p><strong>{session.external_id}</strong> · {session.state === 'BOUND' ? 'Runtime unknown' : 'Creation pending'}</p>
+            <p><strong>{session.harness_type}</strong> · {session.external_id} · {session.state === 'BOUND' ? 'Runtime unknown' : 'Creation pending'}</p>
             <p className="muted">{session.working_directory}</p>
-            {session.state === 'BOUND' && <p className="muted">Open in terminal: <code>opencode --server {session.instance_key} --session {session.external_id}</code> (OpenCode authentication may be required).</p>}
+            {session.state === 'BOUND' && session.harness_type === 'opencode' && <>
+              <Button onClick={() => void openViewer(session)}>Open session</Button>
+              <p className="muted">Opens this session in OpenCode; no prompt is sent automatically.</p>
+            </>}
+            {session.state === 'PENDING' && <Button disabled={busy} onClick={() => void sessionAction(`/tasks/${task.id}/sessions/${session.id}/retry`)}>Retry this session</Button>}
           </div>)}
-          {(task.lifecycle === 'TODO' || task.lifecycle === 'IN_PROGRESS') && sessions.length <= 1 &&
-            <Button variant="primary" disabled={busy} onClick={() => void sessionAction(`/tasks/${task.id}/start`)}>
-              {sessions.length === 0 ? 'Start task' : sessions[0].state === 'PENDING' ? 'Retry session creation' : 'Resume task'}
+          {task.lifecycle === 'TODO' && sessions.length <= 1 &&
+            <Button variant="primary" disabled={busy || (!sessions.length && !adapter)} onClick={() => void sessionAction(`/tasks/${task.id}/start`, sessions.length ? undefined : { harness_type: adapter?.type, instance_key: adapter?.instance_key }, true)}>
+              {sessions[0]?.state === 'PENDING' ? 'Retry and start task' : 'Start task'}
             </Button>}
-          {sessions.length > 1 && <p className="muted">Choose a session above to open in OpenCode.</p>}
-          <form onSubmit={event => { event.preventDefault(); void sessionAction(`/tasks/${task.id}/sessions`, { session_id: sessionID }); }}>
+          {task.lifecycle === 'TODO' && sessions.length > 1 &&
+            <Button variant="primary" disabled={busy} onClick={() => void update(task.id, { lifecycle: 'IN_PROGRESS' })}>Start task</Button>}
+          {task.lifecycle === 'ON_HOLD' && <Button variant="primary" disabled={busy} onClick={() => {
+            if (sessions.length === 1) {
+              void sessionAction(`/tasks/${task.id}/start`, undefined, true);
+            } else {
+              void update(task.id, { lifecycle: 'IN_PROGRESS' });
+            }
+          }}>Resume task</Button>}
+          {sessions.length > 1 && <p className="muted">Choose a session above to open in its harness.</p>}
+          <Field label="Harness for a new or existing session"><select value={selectedHarness} onChange={event => setSelectedHarness(event.target.value)}>
+            {!harnesses.length && <option value="">No harness configured</option>}
+            {harnesses.map(item => <option key={JSON.stringify([item.type, item.instance_key])} value={JSON.stringify([item.type, item.instance_key])}>{item.type} · {item.instance_key}</option>)}
+          </select></Field>
+          <Button disabled={busy || !adapter || sessions.some(session => session.state === 'PENDING')} onClick={() => adapter && void sessionAction(`/tasks/${task.id}/sessions/new`, {
+            harness_type: adapter.type, instance_key: adapter.instance_key, request_key: crypto.randomUUID(),
+          })}>+ New session</Button>
+          {sessions.some(session => session.state === 'PENDING') && <p className="muted">Retry the pending session before creating another.</p>}
+          <form onSubmit={event => { event.preventDefault(); if (adapter) void sessionAction(`/tasks/${task.id}/sessions`, { session_id: sessionID, harness_type: adapter.type, instance_key: adapter.instance_key }); }}>
             <Field label="Bind existing session ID"><input value={sessionID} onChange={event => setSessionID(event.target.value)} placeholder="ses_..." required /></Field>
-            <Button type="submit" disabled={busy}>Bind session</Button>
+            <Button type="submit" disabled={busy || !adapter}>Bind session</Button>
           </form>
         </div>
         <div className="activity"><p className="eyebrow">Activity</p>

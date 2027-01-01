@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"crypto/subtle"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -8,7 +9,9 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -18,12 +21,11 @@ import (
 )
 
 type api struct {
-	store       *store.Store
-	mu          sync.Mutex
-	feeds       map[chan struct{}]struct{}
-	sessionMu   sync.Mutex
-	code        harness.Sessions
-	instanceKey string
+	store     *store.Store
+	mu        sync.Mutex
+	feeds     map[chan struct{}]struct{}
+	sessionMu sync.Mutex
+	adapters  []harness.Adapter
 }
 
 func New(db *store.Store, authority string, spa http.Handler) http.Handler {
@@ -31,9 +33,22 @@ func New(db *store.Store, authority string, spa http.Handler) http.Handler {
 }
 
 func NewWithHarness(db *store.Store, authority string, spa http.Handler, code harness.Sessions, instanceKey string) http.Handler {
-	a := &api{store: db, feeds: make(map[chan struct{}]struct{}), code: code, instanceKey: instanceKey}
+	var adapters []harness.Adapter
+	if code != nil {
+		adapters = append(adapters, harness.Adapter{Type: "opencode", InstanceKey: instanceKey, Client: code})
+	}
+	return NewWithHarnesses(db, authority, spa, adapters)
+}
+
+func NewWithHarnesses(db *store.Store, authority string, spa http.Handler, adapters []harness.Adapter) http.Handler {
+	return NewWithAgentCredential(db, authority, spa, adapters, "")
+}
+
+func NewWithAgentCredential(db *store.Store, authority string, spa http.Handler, adapters []harness.Adapter, credential string) http.Handler {
+	a := &api{store: db, feeds: make(map[chan struct{}]struct{}), adapters: append([]harness.Adapter(nil), adapters...)}
 	r := chi.NewRouter()
 	r.Use(localOnly(authority))
+	r.Use(agentAccess(credential))
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Get("/workspaces", a.workspaces)
 		r.Post("/workspaces", a.createWorkspace)
@@ -48,6 +63,10 @@ func NewWithHarness(db *store.Store, authority string, spa http.Handler, code ha
 		r.Get("/tasks/{id}/sessions", a.sessions)
 		r.Post("/tasks/{id}/start", a.startTask)
 		r.Post("/tasks/{id}/sessions", a.bindSession)
+		r.Post("/tasks/{id}/sessions/new", a.newSession)
+		r.Post("/tasks/{id}/sessions/{sessionID}/retry", a.retrySession)
+		r.Post("/tasks/{id}/sessions/{sessionID}/viewer", a.sessionViewer)
+		r.Get("/harnesses", a.harnesses)
 		r.Get("/board/events", a.events)
 	})
 	r.Get("/*", func(w http.ResponseWriter, r *http.Request) {
@@ -58,6 +77,35 @@ func NewWithHarness(db *store.Store, authority string, spa http.Handler, code ha
 		spa.ServeHTTP(w, r)
 	})
 	return r
+}
+
+var agentTaskPath = regexp.MustCompile(`^/api/v1/tasks/[1-9][0-9]*$`)
+var agentTaskSubpath = regexp.MustCompile(`^/api/v1/tasks/[1-9][0-9]*/(sessions|activities)$`)
+
+func agentAccess(credential string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			auth := r.Header.Get("Authorization")
+			if auth == "" {
+				next.ServeHTTP(w, r)
+				return
+			}
+			token := strings.TrimPrefix(auth, "Bearer ")
+			if credential == "" || token == auth || subtle.ConstantTimeCompare([]byte(token), []byte(credential)) != 1 {
+				write(w, http.StatusUnauthorized, map[string]string{"error": "invalid agent credential"})
+				return
+			}
+			path := r.URL.Path
+			allowed := r.Method == http.MethodGet && (path == "/api/v1/workspaces" || path == "/api/v1/projects" || path == "/api/v1/harnesses" || path == "/api/v1/tasks" || agentTaskPath.MatchString(path) || agentTaskSubpath.MatchString(path)) ||
+				r.Method == http.MethodPost && (path == "/api/v1/tasks" || agentTaskSubpath.MatchString(path) && strings.HasSuffix(path, "/sessions")) ||
+				r.Method == http.MethodPatch && agentTaskPath.MatchString(path)
+			if !allowed {
+				write(w, http.StatusForbidden, map[string]string{"error": "agent credential cannot perform this action"})
+				return
+			}
+			next.ServeHTTP(w, r.WithContext(store.WithAgentActor(r.Context())))
+		})
+	}
 }
 
 func localOnly(authority string) func(http.Handler) http.Handler {
@@ -211,6 +259,10 @@ func (a *api) updateTask(w http.ResponseWriter, r *http.Request) {
 	id, ok := parseID(w, chi.URLParam(r, "id"), false)
 	var input store.TaskPatch
 	if ok && decode(w, r, &input) {
+		if r.Header.Get("Authorization") != "" && input.Lifecycle != nil {
+			write(w, http.StatusForbidden, map[string]string{"error": "agent cannot change task lifecycle"})
+			return
+		}
 		result, err := a.store.UpdateTask(r.Context(), id, input)
 		a.changed(w, http.StatusOK, result, err)
 	}

@@ -39,6 +39,27 @@ func (c *Client) NewSessionID() string {
 	return "ses_" + strings.ReplaceAll(uuid.NewString(), "-", "")
 }
 
+// ViewerURL sends the single-use pairing code in the fragment and the session
+// ID in the query, so OpenCode can authenticate and restore that session.
+func (c *Client) ViewerURL(ctx context.Context, id string) (string, error) {
+	if !sessionID.MatchString(id) {
+		return "", ErrInvalidID
+	}
+	if _, err := c.GetSession(ctx, id); err != nil {
+		return "", err
+	}
+	var pair struct {
+		Code string `json:"code"`
+	}
+	if err := c.call(ctx, http.MethodPost, "/api/pair", nil, &pair); err != nil {
+		return "", err
+	}
+	if pair.Code == "" || len(pair.Code) > 256 || strings.ContainsAny(pair.Code, "/?#") {
+		return "", fmt.Errorf("%w: invalid pairing response", ErrUnavailable)
+	}
+	return c.base + "/?session=" + url.QueryEscape(id) + "#pair=" + url.QueryEscape(pair.Code), nil
+}
+
 type sessionData struct {
 	ID       string `json:"id"`
 	Title    string `json:"title"`

@@ -14,9 +14,11 @@ were modified.
 - Session create and get responses are wrapped in `data`. Repeating create
   with the same explicit ID returned the existing session.
 - `GET /api/session/{sessionID}` returned the session with its actual location.
+- Authenticated `POST /api/pair` returned a single-use code. A browser-style
+  request to `/auth/connect/{code}` redirected to the OpenCode web app with
+  a pairing fragment. The UI uses this flow without exposing the server password.
 
 These checks do not finish M0: event delivery and ordering, current session ID
-injection, reconnect snapshots, external viewer routing and authenticated
-session links still need validation. The API client is not yet wired into the
-daemon or UI. An application-level create flow must persist the generated ID
-before sending the upstream request and must recover after interrupted attempts.
+injection and reconnect snapshots still need validation. The viewer supplies
+the session ID through OpenCode's web query parameter alongside the pairing
+fragment. Browser end-to-end verification is still required.

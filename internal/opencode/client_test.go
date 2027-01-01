@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 )
 
@@ -77,6 +78,35 @@ func TestClientSessionContract(t *testing.T) {
 	}
 	if _, err := client.CreateSession(ctx, "ses_first", "", "/first"); err == nil {
 		t.Fatal("empty title accepted")
+	}
+}
+
+func TestViewerURLTargetsExistingSession(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/session/ses_target":
+			_, _ = w.Write([]byte(`{"data":{"id":"ses_target","location":{"directory":"/target"}}}`))
+		case "/api/pair":
+			_, _ = w.Write([]byte(`{"code":"test-code"}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	client, err := New(server.URL, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address, err := client.ViewerURL(t.Context(), "ses_target")
+	if err != nil {
+		t.Fatal(err)
+	}
+	target, err := url.Parse(address)
+	if err != nil || target.Query().Get("session") != "ses_target" || target.Fragment != "pair=test-code" {
+		t.Fatalf("unexpected viewer URL: %q, %v", address, err)
+	}
+	if _, err := client.ViewerURL(t.Context(), "ses_missing"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("missing session: %v", err)
 	}
 }
 

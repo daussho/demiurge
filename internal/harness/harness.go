@@ -25,3 +25,14 @@ type Sessions interface {
 	GetSession(context.Context, string) (Session, error)
 	CreateSession(context.Context, string, string, string) (Session, error)
 }
+
+// Viewer is optional: adapters can provide a short-lived external sign-in URL.
+type Viewer interface {
+	ViewerURL(context.Context, string) (string, error)
+}
+
+type Adapter struct {
+	Type        string   `json:"type"`
+	InstanceKey string   `json:"instance_key"`
+	Client      Sessions `json:"-"`
+}

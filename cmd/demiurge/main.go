@@ -3,8 +3,8 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -32,10 +32,24 @@ func main() {
 }
 
 func run(ctx context.Context, args []string) error {
-	const usage = "Usage: demiurge serve | ui"
-	if len(args) == 0 || (len(args) == 1 && (args[0] == "--help" || args[0] == "help")) {
-		fmt.Println(usage)
-		return nil
+	const usage = "Usage: demiurge serve | ui | sync-skill [--force] | task | workspace | harness"
+	if len(args) == 0 {
+		return showHelp(os.Stdout, nil)
+	}
+	if args[0] == "help" {
+		return showHelp(os.Stdout, args[1:])
+	}
+	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
+		return showHelp(os.Stdout, nil)
+	}
+	if len(args) > 1 && (args[len(args)-1] == "--help" || args[len(args)-1] == "-h") {
+		return showHelp(os.Stdout, args[:len(args)-1])
+	}
+	if args[0] == "task" || args[0] == "workspace" || args[0] == "harness" {
+		return agentCLI(ctx, args)
+	}
+	if args[0] == "sync-skill" {
+		return runSyncSkill(args[1:])
 	}
 	if len(args) != 1 {
 		return errors.New(usage)
@@ -62,22 +76,41 @@ func serve(ctx context.Context) error {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
+	listener, err := net.Listen("tcp", config.Address)
+	if err != nil {
+		return err
+	}
+	defer listener.Close()
+	settings, err := config.Load(dir)
+	if err != nil {
+		return err
+	}
+	credential, err := config.AgentCredential(dir)
+	if err != nil {
+		return err
+	}
 	db, err := store.Open(ctx, filepath.Join(dir, "demiurge.db"))
 	if err != nil {
 		return err
 	}
 	defer db.Close()
 	var code harness.Sessions
-	instanceKey := os.Getenv("DEMI_OPENCODE_URL")
+	instanceKey := settings.OpenCode.URL
+	var owned *opencode.OwnedServer
 	if instanceKey != "" {
-		code, err = opencode.New(instanceKey, os.Getenv("DEMI_OPENCODE_PASSWORD"))
+		code, owned, err = opencode.ConnectOrStart(ctx, instanceKey, os.Getenv("DEMI_OPENCODE_PASSWORD"), settings.OpenCode.SpawnIfMissing)
 		if err != nil {
 			return err
 		}
+		defer owned.Close()
+	}
+	var adapters []harness.Adapter
+	if code != nil {
+		adapters = append(adapters, harness.Adapter{Type: "opencode", InstanceKey: instanceKey, Client: code})
 	}
 	server := &http.Server{
 		Addr:              config.Address,
-		Handler:           httpapi.NewWithHarness(db, config.Address, web.Handler(), code, instanceKey),
+		Handler:           httpapi.NewWithAgentCredential(db, config.Address, web.Handler(), adapters, credential),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		IdleTimeout:       60 * time.Second,
@@ -85,7 +118,7 @@ func serve(ctx context.Context) error {
 	stopped := make(chan error, 1)
 	go func() {
 		log.Printf("Demiurge: http://%s", config.Address)
-		stopped <- server.ListenAndServe()
+		stopped <- server.Serve(listener)
 	}()
 	select {
 	case err := <-stopped:
