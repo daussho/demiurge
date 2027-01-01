@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"sync"
 	"time"
 
@@ -353,6 +354,7 @@ func (w *worker) scheduleDecision(s *state, externalID string, immediate bool) {
 	}
 	commit := func(ctx context.Context, input decision.Input, result decision.Result, evalErr error) {
 		if evalErr != nil {
+			log.Printf("decision evaluation failed (session_id=%d): %v", sessionID, evalErr)
 			w.mu.Lock()
 			if w.states[externalID] == s {
 				s.decisionStatus = "FAILED"

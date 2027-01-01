@@ -1,8 +1,11 @@
 package monitor
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -259,6 +262,49 @@ func TestManualDecisionRetryReplacesCheckpoint(t *testing.T) {
 	case checkpoint := <-db.saved:
 		t.Fatalf("manual retry used idempotent save: %+v", checkpoint)
 	default:
+	}
+}
+
+func TestDecisionFailureLogsCauseWithoutConversation(t *testing.T) {
+	oldWriter := log.Writer()
+	var logs bytes.Buffer
+	log.SetOutput(&logs)
+	defer log.SetOutput(oldWriter)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	db := &decisionBindings{
+		fakeBindings: fakeBindings{sessions: []store.Session{{ID: 41, TaskID: 2, HarnessType: "test", InstanceKey: "server", ExternalID: "ses_one", State: "BOUND"}}},
+		task:         store.Task{ID: 2, Lifecycle: "IN_PROGRESS", Title: "private synthetic task"},
+		saved:        make(chan store.DecisionCheckpoint, 1),
+	}
+	notify := make(chan struct{}, 1)
+	evaluator := evaluatorMonitor(func(context.Context, decision.Input) (decision.Result, error) {
+		return decision.Result{}, errors.New("decision endpoint returned HTTP 503")
+	})
+	w := &worker{kind: "test", instance: "server", client: &decisionMonitor{turn: "turn-1"}, db: db,
+		notify: func() { notify <- struct{}{} }, refresh: make(chan struct{}, 1), states: map[string]*state{},
+		scheduler: decision.NewScheduler(time.Millisecond, evaluator)}
+	w.ctx = ctx
+	w.connected = true
+	w.states["ses_one"] = &state{sessionID: 41, runtime: "IDLE", permissions: map[string]bool{}, forms: map[string]bool{}}
+	w.scheduleDecision(w.states["ses_one"], "ses_one", true)
+
+	select {
+	case <-notify:
+	case <-time.After(3 * time.Second):
+		t.Fatal("failed decision did not notify")
+	}
+	output := logs.String()
+	for _, want := range []string{"decision evaluation failed", "session_id=41", "HTTP 503"} {
+		if !strings.Contains(output, want) {
+			t.Errorf("log missing %q: %s", want, output)
+		}
+	}
+	for _, unwanted := range []string{"private synthetic task", "AssistantFinal", "done"} {
+		if strings.Contains(output, unwanted) {
+			t.Errorf("log leaked conversation content %q: %s", unwanted, output)
+		}
 	}
 }
 
