@@ -9,6 +9,7 @@ import './theme.css';
 import './style.css';
 
 type Selection = { workspaceID: number; projectID: number; taskID: number };
+type ToastMessage = { id: number; title: string; message: string };
 
 function readSelection(): Selection {
   const params = new URLSearchParams(window.location.search);
@@ -37,7 +38,11 @@ function App() {
   const [dialogError, setDialogError] = useState('');
   const [busy, setBusy] = useState(false);
   const [revision, setRevision] = useState(0);
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const dialog = useRef<HTMLDialogElement>(null);
+  const previousRuntimes = useRef<Map<number, SessionStatus['runtime']> | null>(null);
+  const audioContext = useRef<AudioContext | null>(null);
+  const nextToastID = useRef(0);
   const workspace = workspaces.find(item => item.id === workspaceID);
   const visible = tasks.filter(task => (!workspaceID ? task.lifecycle === 'IN_PROGRESS' : task.workspace_id === workspaceID)
     && (!projectID || task.project_id === projectID));
@@ -75,6 +80,49 @@ function App() {
     events.addEventListener('changed', refresh);
     return () => events.close();
   }, []);
+
+  useEffect(() => {
+    const unlockAudio = () => {
+      if (!window.AudioContext || audioContext.current) return;
+      const context = new AudioContext();
+      audioContext.current = context;
+      void context.resume().catch(() => undefined);
+      window.removeEventListener('pointerdown', unlockAudio);
+      window.removeEventListener('keydown', unlockAudio);
+    };
+    window.addEventListener('pointerdown', unlockAudio);
+    window.addEventListener('keydown', unlockAudio);
+    return () => {
+      window.removeEventListener('pointerdown', unlockAudio);
+      window.removeEventListener('keydown', unlockAudio);
+      void audioContext.current?.close();
+      audioContext.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    const previous = previousRuntimes.current;
+    const current = new Map(sessionStatuses.map(status => [status.session_id, status.runtime]));
+    if (previous) {
+      for (const status of sessionStatuses) {
+        const before = previous.get(status.session_id);
+        if (before !== 'RUNNING' || (status.runtime !== 'IDLE' && status.runtime !== 'ERROR')) continue;
+        const taskTitle = tasks.find(item => item.id === status.task_id)?.title;
+        const message = status.runtime === 'ERROR'
+          ? `Sesi${taskTitle ? ` “${taskTitle}”` : ''} berhenti karena error.`
+          : `Sesi${taskTitle ? ` “${taskTitle}”` : ''} selesai dan sekarang idle.`;
+        const id = ++nextToastID.current;
+        setToasts(items => [...items.slice(-2), {
+          id,
+          title: status.runtime === 'ERROR' ? 'Sesi berhenti' : 'Sesi selesai',
+          message,
+        }]);
+        window.setTimeout(() => setToasts(items => items.filter(item => item.id !== id)), 8000);
+        playSessionChime(audioContext.current);
+      }
+    }
+    previousRuntimes.current = current;
+  }, [sessionStatuses, tasks]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -232,6 +280,12 @@ function App() {
       <strong><span className="mark" aria-hidden="true">D</span> Demiurge</strong>
       <Button variant="primary" onClick={() => openEditor('task')} disabled={!workspaces.length}>+ Quick Capture</Button>
     </header>
+    <div className="toast-region" aria-live="polite" aria-relevant="additions">
+      {toasts.map(toast => <section className="session-toast" role="status" key={toast.id}>
+        <div><strong>{toast.title}</strong><p>{toast.message}</p></div>
+        <button aria-label="Dismiss notification" onClick={() => setToasts(items => items.filter(item => item.id !== toast.id))}>×</button>
+      </section>)}
+    </div>
     {error && <p className="error" role="alert">{error}</p>}
     <div className="layout">
       <BoardPage workspaces={workspaces} workspace={workspace} workspaceProjects={projects.filter(item => item.workspace_id === workspaceID)}
@@ -271,6 +325,25 @@ function App() {
       </form>
     </Dialog>
   </>;
+}
+
+function playSessionChime(context: AudioContext | null) {
+  if (!context || context.state !== 'running') return;
+  const now = context.currentTime;
+  [660, 880].forEach((frequency, index) => {
+    const start = now + index * 0.14;
+    const oscillator = context.createOscillator();
+    const gain = context.createGain();
+    oscillator.type = 'sine';
+    oscillator.frequency.setValueAtTime(frequency, start);
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.exponentialRampToValueAtTime(0.12, start + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.18);
+    oscillator.connect(gain);
+    gain.connect(context.destination);
+    oscillator.start(start);
+    oscillator.stop(start + 0.19);
+  });
 }
 
 createRoot(document.getElementById('root')!).render(<App />);

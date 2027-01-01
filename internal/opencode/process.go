@@ -74,6 +74,7 @@ func ConnectOrStart(ctx context.Context, address, password string, spawn bool) (
 	}
 	owned := &OwnedServer{cmd: cmd, done: make(chan struct{})}
 	lines := make(chan string, 1)
+	scanErrors := make(chan error, 1)
 	go func() {
 		scanner := bufio.NewScanner(out)
 		for scanner.Scan() {
@@ -84,6 +85,9 @@ func ConnectOrStart(ctx context.Context, address, password string, spawn bool) (
 				}
 			}
 		}
+		if err := scanner.Err(); err != nil {
+			scanErrors <- fmt.Errorf("read OpenCode startup output: %w", err)
+		}
 	}()
 	go func() {
 		_ = cmd.Wait()
@@ -92,6 +96,9 @@ func ConnectOrStart(ctx context.Context, address, password string, spawn bool) (
 	var secret string
 	select {
 	case secret = <-lines:
+	case scanErr := <-scanErrors:
+		owned.Close()
+		return nil, nil, scanErr
 	case <-owned.done:
 		return nil, nil, errors.New("OpenCode exited during startup")
 	case <-ctx.Done():

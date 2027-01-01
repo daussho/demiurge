@@ -70,6 +70,11 @@ textarea { resize: vertical; }
 dialog { width: min(400px, calc(100% - 30px)); border: 1px solid var(--line); border-radius: 12px; padding: 18px; background: var(--paper); color: var(--ink); }
 dialog::backdrop { background: var(--overlay); }
 .error { background: var(--error-bg); color: var(--error-ink); padding: 8px 12px; }
+.toast-region { position: fixed; z-index: 20; top: 68px; right: 16px; display: grid; gap: 8px; width: min(360px, calc(100vw - 32px)); pointer-events: none; }
+.session-toast { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-left: 4px solid var(--done-ink); border-radius: 10px; color: var(--ink); background: var(--paper); box-shadow: 0 8px 28px var(--shadow); pointer-events: auto; animation: toast-in 180ms ease-out; }
+.session-toast p { margin-top: 3px; color: var(--muted); }
+.session-toast > button { flex: none; padding: 2px 7px; border: 0; background: transparent; font-size: 18px; line-height: 1; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: translateY(0); } }
 .empty { border: 1px solid var(--line); background: var(--paper); padding: 22px; border-radius: 12px; }
 .empty p { margin: 8px 0 12px; }
 @media (max-width: 860px) {

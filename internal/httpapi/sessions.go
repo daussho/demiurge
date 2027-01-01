@@ -53,7 +53,8 @@ func (a *api) sessions(w http.ResponseWriter, r *http.Request) {
 func (a *api) boardSessionStatuses(w http.ResponseWriter, r *http.Request) {
 	sessions, err := a.store.BoundSessions(r.Context())
 	type item struct {
-		TaskID int64 `json:"task_id"`
+		TaskID    int64 `json:"task_id"`
+		SessionID int64 `json:"session_id"`
 		monitor.Status
 	}
 	result := make([]item, 0, len(sessions))
@@ -62,7 +63,7 @@ func (a *api) boardSessionStatuses(w http.ResponseWriter, r *http.Request) {
 		if a.monitor != nil {
 			status = a.monitor.Status(session)
 		}
-		result = append(result, item{TaskID: session.TaskID, Status: status})
+		result = append(result, item{TaskID: session.TaskID, SessionID: session.ID, Status: status})
 	}
 	respond(w, http.StatusOK, result, err)
 }
