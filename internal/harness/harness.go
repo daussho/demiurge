@@ -26,6 +26,18 @@ type Sessions interface {
 	CreateSession(context.Context, string, string, string) (Session, error)
 }
 
+// Turn is the latest completed assistant response and its preceding user input.
+type Turn struct {
+	ID             string
+	UserMessage    string
+	AssistantFinal string
+}
+
+// Turns is an optional capability for decision evaluation.
+type Turns interface {
+	LatestTurn(context.Context, string) (Turn, error)
+}
+
 // Viewer is optional: adapters can provide a short-lived external sign-in URL.
 type Viewer interface {
 	ViewerURL(context.Context, string) (string, error)

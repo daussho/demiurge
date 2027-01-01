@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { apiPrefix, request } from './api';
-import { Badge, Button, Dialog, Field, TaskCard } from './components/ui';
+import { Badge, Button, Dialog, Field, RuntimeBadge, TaskCard } from './components/ui';
 import './theme.css';
 import './style.css';
 
@@ -247,9 +247,12 @@ function App() {
             const cards = visible.filter(item => item.lifecycle === status);
             return <section key={status} className="column" aria-label={labels[status]}>
               <h2><Badge tone={status}>{labels[status]}</Badge> <span className="muted">{cards.length}</span></h2>
-              {cards.map(item => <TaskCard key={item.id} selected={item.id === taskID} onSelect={() => setTaskID(item.id)}
+              {cards.map(item => {
+                const runtime = boardRuntime(sessionStatuses.filter(status => status.task_id === item.id));
+                return <TaskCard key={item.id} selected={item.id === taskID} onSelect={() => setTaskID(item.id)}
                 meta={`#${item.id}${!workspace ? ` · ${workspaces.find(w => w.id === item.workspace_id)?.name ?? ''}` : ''}`}
-                title={item.title}><Badge>{boardRuntime(sessionStatuses.filter(status => status.task_id === item.id))}</Badge></TaskCard>)}
+                title={item.title}><RuntimeBadge state={runtime.state}>{runtime.label}</RuntimeBadge></TaskCard>;
+              })}
               {!cards.length && <p className="muted">No tasks</p>}
             </section>;
           })}
@@ -279,7 +282,8 @@ function App() {
           <p className="eyebrow">Sessions</p>
           {sessions.length === 0 && <p className="muted">No linked session.</p>}
           {sessions.map(session => <div key={session.id}>
-            <p><strong>{session.harness_type}</strong> · {session.external_id} · {session.state === 'BOUND' ? `Runtime: ${session.runtime.toLowerCase()}` : 'Creation pending'}</p>
+            <p><strong>{session.harness_type}</strong> · {session.external_id}</p>
+            {session.state === 'BOUND' ? <RuntimeBadge state={session.runtime.toLowerCase() as 'running' | 'idle' | 'unknown' | 'error'}>Agent {session.runtime.toLowerCase()}</RuntimeBadge> : <Badge>Creation pending</Badge>}
             {session.state === 'BOUND' && session.permissions + session.forms > 0 && <p className="muted">Needs input: {session.permissions} permission, {session.forms} question</p>}
             <p className="muted">{session.working_directory}</p>
             {session.state === 'BOUND' && session.harness_type === 'opencode' && <>
@@ -345,14 +349,14 @@ function App() {
   </>;
 }
 
-function boardRuntime(statuses: SessionStatus[]): string {
-  if (!statuses.length) return 'No monitored session';
+function boardRuntime(statuses: SessionStatus[]): { state: 'running' | 'idle' | 'unknown' | 'error' | 'action'; label: string } {
+  if (!statuses.length) return { state: 'unknown', label: 'No monitored session' };
   const pending = statuses.reduce((total, s) => total + s.permissions + s.forms, 0);
-  if (pending) return `Needs input · ${pending}`;
-  if (statuses.some(s => s.runtime === 'ERROR')) return 'Session error';
-  if (statuses.some(s => s.runtime === 'RUNNING')) return 'Agent running';
-  if (statuses.some(s => s.runtime === 'UNKNOWN')) return 'Runtime unknown';
-  return 'Agent idle';
+  if (pending) return { state: 'action', label: `Needs input · ${pending}` };
+  if (statuses.some(s => s.runtime === 'ERROR')) return { state: 'error', label: 'Session error' };
+  if (statuses.some(s => s.runtime === 'RUNNING')) return { state: 'running', label: 'Agent running' };
+  if (statuses.some(s => s.runtime === 'UNKNOWN')) return { state: 'unknown', label: 'Runtime unknown' };
+  return { state: 'idle', label: 'Agent idle' };
 }
 
 createRoot(document.getElementById('root')!).render(<App />);

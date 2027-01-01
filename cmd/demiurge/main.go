@@ -85,6 +85,9 @@ func serve(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if settings.Decision.Enabled {
+		return errors.New("decision model integration is not yet available; set decision.enabled to false")
+	}
 	credential, err := config.AgentCredential(dir)
 	if err != nil {
 		return err

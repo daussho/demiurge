@@ -63,11 +63,17 @@ Use SQLite foreign keys, a busy timeout, short transactions, and safe SQLite bac
 - Target OpenCode **v2.6.7** for the initial compatibility check. Validate authenticated access, multi-root routing, external viewer links and explicit session identity in the PoC. Start with an external viewer and require explicit binding for existing sessions.
 - OpenCode settings live in `~/.demiurge/config.yaml` under `opencode.url` and `opencode.spawn_if_missing`. A newly created config enables auto-spawn at `http://127.0.0.1:4096`; set `spawn_if_missing: false` to connect only. `DEMI_OPENCODE_URL` overrides the URL and `DEMI_OPENCODE_PASSWORD` supplies credentials for an existing server. Restart Demiurge after changes. Auto-spawn starts a child only when the port is free, never takes ownership of an existing server, and stops only its own child. The task UI passes the linked session ID and a single-use pairing code to the OpenCode web viewer.
 - Maintain one global upstream SSE connection per configured OpenCode server. Reconcile at startup and reconnect; no periodic polling. Deliver board updates to browsers on a separate UI SSE endpoint.
-- Runtime and pending permission/form observations are volatile and cleared on
-  disconnect. Reconciliation buffers events while reading snapshots, and
-  unverified sessions remain unknown. These observations never alter lifecycle.
-  Decision-model evaluation and persistent attention activity are not implemented.
-- The decision client calls an OpenAI-compatible endpoint directly, with no tools. Disable it by default and use a configurable **60-second** debounce when enabled. Explicit attention signals bypass inference. New work, disconnects and lifecycle changes invalidate stale evaluations.
+- Runtime and currently displayed permission/form observations are volatile and
+  cleared on disconnect. Reconciliation buffers events while reading snapshots,
+  and unverified sessions remain unknown. Confirmed attention request identities
+  and their significant activities are stored transactionally; disconnect alone
+  does not resolve them. These observations never alter lifecycle. Decision-model
+  evaluation is not implemented.
+- The planned decision client uses Ollaya typed decisions, with no generated
+  summary or tools. Disable evaluation by default and use a configurable
+  **60-second** debounce when enabled. Explicit attention signals bypass
+  inference. New work, disconnects and lifecycle changes must invalidate stale
+  evaluations; the daemon integration is not implemented yet.
 
 ## HTTP endpoint convention
 

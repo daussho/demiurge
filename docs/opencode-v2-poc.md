@@ -18,8 +18,9 @@ were modified.
   request to `/auth/connect/{code}` redirected to the OpenCode web app with
   a pairing fragment. The UI uses this flow without exposing the server password.
 - The isolated server returned an idle snapshot using `/api/session/active`
-  and per-session `/permission` and `/form` endpoints. Creating a form
-  delivered `form.created` on the authenticated global `/api/event` stream.
+  and per-session `/permission` and `/form` endpoints. Creating and cancelling
+  a form delivered corresponding events on the authenticated global stream,
+  and the pending form appeared in the snapshot.
 
 These checks do not finish M0: event delivery across clients and ordering,
 current session ID injection and reconnect snapshots still need validation. The viewer supplies

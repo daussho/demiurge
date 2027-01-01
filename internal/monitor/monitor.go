@@ -13,6 +13,7 @@ import (
 
 type bindings interface {
 	BoundSessions(context.Context) ([]store.Session, error)
+	SyncAttention(context.Context, int64, []string, []string) error
 }
 
 type Status struct {
@@ -22,6 +23,7 @@ type Status struct {
 }
 
 type state struct {
+	sessionID   int64
 	runtime     string
 	permissions map[string]bool
 	forms       map[string]bool
@@ -39,6 +41,7 @@ type worker struct {
 	generation     uint64
 	events         []harness.Observation
 	states         map[string]*state
+	ctx            context.Context
 }
 
 type Manager struct{ workers []*worker }
@@ -95,6 +98,7 @@ func (w *worker) run(ctx context.Context) {
 		_ = w.client.Stream(streamCtx, func() error {
 			w.mu.Lock()
 			w.connected = true
+			w.ctx = streamCtx
 			w.generation++
 			w.mu.Unlock()
 			syncDone = make(chan struct{})
@@ -165,7 +169,7 @@ func (w *worker) reconcile(ctx context.Context) bool {
 				}
 				continue
 			}
-			s := &state{runtime: snapshot.Runtime, permissions: map[string]bool{}, forms: map[string]bool{}}
+			s := &state{sessionID: session.ID, runtime: snapshot.Runtime, permissions: map[string]bool{}, forms: map[string]bool{}}
 			for _, id := range snapshot.Permissions {
 				s.permissions[id] = true
 			}
@@ -180,10 +184,16 @@ func (w *worker) reconcile(ctx context.Context) bool {
 		w.mu.Unlock()
 		return ctx.Err() == nil
 	}
-	w.states = next
 	for _, event := range w.events {
 		apply(next[event.SessionID], event)
 	}
+	for id, state := range next {
+		if err := w.persist(ctx, state); err != nil {
+			delete(next, id)
+			failed = true
+		}
+	}
+	w.states = next
 	w.events = nil
 	w.syncing = false
 	w.mu.Unlock()
@@ -214,10 +224,35 @@ func (w *worker) observe(event harness.Observation) {
 		return
 	}
 	changed := apply(w.states[event.SessionID], event)
+	if changed && event.Kind != "" {
+		ctx := w.ctx
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		if err := w.persist(ctx, w.states[event.SessionID]); err != nil {
+			delete(w.states, event.SessionID)
+			select {
+			case w.refresh <- struct{}{}:
+			default:
+			}
+		}
+	}
 	w.mu.Unlock()
 	if changed {
 		w.notify()
 	}
+}
+
+func (w *worker) persist(ctx context.Context, s *state) error {
+	permissions := make([]string, 0, len(s.permissions))
+	forms := make([]string, 0, len(s.forms))
+	for id := range s.permissions {
+		permissions = append(permissions, id)
+	}
+	for id := range s.forms {
+		forms = append(forms, id)
+	}
+	return w.db.SyncAttention(ctx, s.sessionID, permissions, forms)
 }
 
 func apply(s *state, event harness.Observation) bool {

@@ -28,18 +28,30 @@ type Config struct {
 		URL            string `yaml:"url"`
 		SpawnIfMissing bool   `yaml:"spawn_if_missing"`
 	} `yaml:"opencode"`
+	Decision struct {
+		Enabled         bool   `yaml:"enabled"`
+		BaseURL         string `yaml:"base_url"`
+		Model           string `yaml:"model"`
+		APIKeyEnv       string `yaml:"api_key_env"`
+		DebounceSeconds int    `yaml:"debounce_seconds"`
+	} `yaml:"decision"`
 }
 
 const defaultConfig = `# OpenCode is started by Demiurge only if the configured port is free.
 opencode:
   url: http://127.0.0.1:4096
   spawn_if_missing: true
+# Decision model is opt-in; configure endpoint and model before enabling.
+decision:
+  enabled: false
+  debounce_seconds: 60
 `
 
 // Load creates a default file only if none exists. Environment variables
 // retain compatibility with existing installations and override the URL.
 func Load(dir string) (Config, error) {
 	var cfg Config
+	cfg.Decision.DebounceSeconds = 60
 	path := filepath.Join(dir, "config.yaml")
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err == nil {
@@ -62,6 +74,12 @@ func Load(dir string) (Config, error) {
 	decoder.KnownFields(true)
 	if err := decoder.Decode(&cfg); err != nil {
 		return cfg, fmt.Errorf("invalid config.yaml: %w", err)
+	}
+	if cfg.Decision.DebounceSeconds < 1 || cfg.Decision.DebounceSeconds > 3600 {
+		return cfg, errors.New("decision.debounce_seconds must be between 1 and 3600")
+	}
+	if cfg.Decision.Enabled && (cfg.Decision.BaseURL == "" || cfg.Decision.Model == "") {
+		return cfg, errors.New("decision.base_url and decision.model are required when enabled")
 	}
 	if value := os.Getenv("DEMI_OPENCODE_URL"); value != "" {
 		cfg.OpenCode.URL = value

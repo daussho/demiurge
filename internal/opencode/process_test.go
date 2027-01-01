@@ -106,6 +106,57 @@ func TestRealServerAutoSpawn(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("form event was not delivered")
 	}
+	snapshot, err = client.Snapshot(t.Context(), session.ID)
+	if err != nil || len(snapshot.Forms) != 1 || snapshot.Forms[0] != form.Data.ID {
+		t.Fatalf("pending form snapshot = %+v, %v", snapshot, err)
+	}
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodDelete, address+"/api/session/"+session.ID+"/form/"+form.Data.ID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.SetBasicAuth("opencode", client.password)
+	response, err := client.http.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = response.Body.Close()
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		t.Fatalf("cancel form status = %d", response.StatusCode)
+	}
+	select {
+	case event := <-events:
+		if event.Kind != "FORM" || !event.Resolved || event.RequestID != form.Data.ID || event.SessionID != session.ID {
+			t.Fatalf("form cancellation event = %+v", event)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("form cancellation event was not delivered")
+	}
+	secondRoot := filepath.Join(root, "second-project")
+	if err := os.MkdirAll(secondRoot, 0700); err != nil {
+		t.Fatal(err)
+	}
+	second, err := client.CreateSession(t.Context(), client.NewSessionID(), "Second project", secondRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var secondForm struct {
+		Data struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if err := client.call(t.Context(), http.MethodPost, "/api/session/"+second.ID+"/form", map[string]any{
+		"title": "Second question", "fields": []any{map[string]any{"key": "answer", "type": "string"}},
+	}, &secondForm); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case event := <-events:
+		if event.Kind != "FORM" || event.SessionID != second.ID || event.RequestID != secondForm.Data.ID {
+			t.Fatalf("second project event = %+v", event)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("second project event was not delivered")
+	}
 	cancelStream()
 	if err := <-done; err == nil {
 		t.Fatal("cancelled event stream returned no error")

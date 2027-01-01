@@ -39,3 +39,31 @@ func TestLoadDefaultsAndPreservesConfig(t *testing.T) {
 		t.Fatalf("invalid config error: %v", err)
 	}
 }
+
+func TestDecisionConfigDefaultsAndValidation(t *testing.T) {
+	dir := t.TempDir()
+	cfg, err := Load(dir)
+	if err != nil || cfg.Decision.Enabled || cfg.Decision.DebounceSeconds != 60 {
+		t.Fatalf("decision defaults = %+v, %v", cfg.Decision, err)
+	}
+	path := filepath.Join(dir, "config.yaml")
+	for _, content := range []string{
+		"decision:\n  enabled: true\n",
+		"decision:\n  debounce_seconds: 0\n",
+		"decision:\n  debounce_seconds: 3601\n",
+	} {
+		if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Load(dir); err == nil {
+			t.Fatalf("invalid decision config accepted: %s", content)
+		}
+	}
+	if err := os.WriteFile(path, []byte("decision:\n  enabled: true\n  base_url: http://127.0.0.1:1234/v1\n  model: local\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = Load(dir)
+	if err != nil || !cfg.Decision.Enabled || cfg.Decision.DebounceSeconds != 60 {
+		t.Fatalf("decision config = %+v, %v", cfg.Decision, err)
+	}
+}

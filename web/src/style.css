@@ -34,6 +34,17 @@ main { min-width: 0; padding: 18px; background: var(--board); }
 .badge { display: inline-block; border-radius: 5px; font-size: 11px; padding: 2px 5px; color: var(--neutral-ink); background: var(--neutral-bg); }
 .badge.ON_HOLD { color: var(--hold-ink); background: var(--hold-bg); }
 .badge.COMPLETED { color: var(--done-ink); background: var(--done-bg); }
+.runtime-badge { display: inline-flex; align-items: center; gap: 5px; font-weight: 700; }
+.runtime-badge::before { content: ''; width: 7px; height: 7px; flex: none; border-radius: 50%; background: currentColor; }
+.runtime-running { color: var(--running-ink); background: var(--running-bg); }
+.runtime-idle { color: var(--idle-ink); background: var(--idle-bg); }
+.runtime-action { color: var(--action-ink); background: var(--action-bg); }
+.runtime-error { color: var(--error-ink); background: var(--error-bg); }
+.runtime-unknown { color: var(--neutral-ink); background: var(--neutral-bg); }
+@media (prefers-reduced-motion: no-preference) {
+  .runtime-running::before { animation: runtime-pulse 1.8s ease-in-out infinite; }
+  @keyframes runtime-pulse { 50% { opacity: .4; transform: scale(.7); } }
+}
 aside { width: min(280px, 100vw); border-left: 1px solid var(--line); overflow-wrap: anywhere; }
 aside form, .activity { margin: 12px 0; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
 .activity small { display: block; color: var(--muted); }

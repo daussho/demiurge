@@ -18,6 +18,8 @@
   --neutral-bg: #eee9e3;
   --running-ink: #245587;
   --running-bg: #e2eefb;
+  --idle-ink: var(--done-ink);
+  --idle-bg: var(--done-bg);
   --action-ink: #744800;
   --action-bg: #faebc9;
   --review-ink: #5c417a;

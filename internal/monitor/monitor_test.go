@@ -14,6 +14,9 @@ import (
 type fakeBindings struct{ sessions []store.Session }
 
 func (f fakeBindings) BoundSessions(context.Context) ([]store.Session, error) { return f.sessions, nil }
+func (f fakeBindings) SyncAttention(context.Context, int64, []string, []string) error {
+	return nil
+}
 
 type fakeMonitor struct {
 	ready   chan struct{}

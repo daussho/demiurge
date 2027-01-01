@@ -279,7 +279,7 @@ type actorKey struct{}
 
 // WithAgentActor marks activity produced through the restricted agent API.
 func WithAgentActor(ctx context.Context) context.Context {
-	return context.WithValue(ctx, actorKey{}, true)
+	return context.WithValue(ctx, actorKey{}, "agent")
 }
 
 func logActivity(ctx context.Context, tx *sql.Tx, id int64, kind string, details any) error {
@@ -288,8 +288,8 @@ func logActivity(ctx context.Context, tx *sql.Tx, id int64, kind string, details
 		return err
 	}
 	actor := "user"
-	if ctx.Value(actorKey{}) == true {
-		actor = "agent"
+	if value, ok := ctx.Value(actorKey{}).(string); ok {
+		actor = value
 	}
 	_, err = sq.Insert("task_activities").Columns("task_id", "actor", "kind", "details_json").
 		Values(id, actor, kind, string(payload)).RunWith(tx).ExecContext(ctx)

@@ -14,6 +14,10 @@ export function Badge({ children, tone }: { children: ReactNode; tone?: string }
   return <span className={['badge', tone].filter(Boolean).join(' ')}>{children}</span>;
 }
 
+export function RuntimeBadge({ children, state }: { children: ReactNode; state: 'running' | 'idle' | 'unknown' | 'error' | 'action' }) {
+  return <Badge tone={`runtime-badge runtime-${state}`}>{children}</Badge>;
+}
+
 export function Dialog(props: ComponentPropsWithRef<'dialog'>) {
   return <dialog {...props} />;
 }
