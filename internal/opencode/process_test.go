@@ -10,6 +10,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
+
+	"github.com/daussho/demiurge/internal/harness"
 )
 
 func TestConnectOrStartDoesNotOwnExistingServer(t *testing.T) {
@@ -61,6 +64,48 @@ func TestRealServerAutoSpawn(t *testing.T) {
 	if err != nil || session.WorkingDirectory != root {
 		t.Fatalf("session = %+v, %v", session, err)
 	}
+	snapshot, err := client.Snapshot(t.Context(), session.ID)
+	if err != nil || snapshot.Runtime != "IDLE" {
+		t.Fatalf("session snapshot = %+v, %v", snapshot, err)
+	}
+	streamCtx, cancelStream := context.WithCancel(t.Context())
+	defer cancelStream()
+	ready := make(chan struct{})
+	events := make(chan harness.Observation, 10)
+	done := make(chan error, 1)
+	go func() {
+		done <- client.Stream(streamCtx, func() error { close(ready); return nil }, func(event harness.Observation) { events <- event })
+	}()
+	select {
+	case <-ready:
+	case err := <-done:
+		t.Fatalf("event stream: %v", err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("event stream did not connect")
+	}
+	// Create a form with a distinctive ID and check that the global stream
+	// delivers it without submitting a prompt or invoking a model.
+	var form struct {
+		Data struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	err = client.call(t.Context(), http.MethodPost, "/api/session/"+session.ID+"/form", map[string]any{
+		"title": "Test", "fields": []any{map[string]any{"key": "answer", "type": "string"}},
+	}, &form)
+	if err != nil {
+		t.Fatalf("create form: %v", err)
+	}
+	select {
+	case event := <-events:
+		if event.SessionID != session.ID || event.Kind != "FORM" || event.RequestID != form.Data.ID {
+			t.Fatalf("form event = %+v", event)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("form event was not delivered")
+	}
+	cancelStream()
+	<-done
 	viewerURL, err := client.ViewerURL(t.Context(), session.ID)
 	if err != nil {
 		t.Fatal(err)

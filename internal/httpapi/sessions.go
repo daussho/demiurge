@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/daussho/demiurge/internal/harness"
+	"github.com/daussho/demiurge/internal/monitor"
 	"github.com/daussho/demiurge/internal/store"
 	"github.com/go-chi/chi/v5"
 )
@@ -33,8 +34,37 @@ func (a *api) sessions(w http.ResponseWriter, r *http.Request) {
 	id, ok := parseID(w, chi.URLParam(r, "id"), false)
 	if ok {
 		result, err := a.store.Sessions(r.Context(), id)
-		respond(w, http.StatusOK, result, err)
+		type observedSession struct {
+			store.Session
+			monitor.Status
+		}
+		observed := make([]observedSession, 0, len(result))
+		for _, session := range result {
+			status := monitor.Status{Runtime: "UNKNOWN"}
+			if a.monitor != nil && session.State == "BOUND" {
+				status = a.monitor.Status(session)
+			}
+			observed = append(observed, observedSession{Session: session, Status: status})
+		}
+		respond(w, http.StatusOK, observed, err)
 	}
+}
+
+func (a *api) boardSessionStatuses(w http.ResponseWriter, r *http.Request) {
+	sessions, err := a.store.BoundSessions(r.Context())
+	type item struct {
+		TaskID int64 `json:"task_id"`
+		monitor.Status
+	}
+	result := make([]item, 0, len(sessions))
+	for _, session := range sessions {
+		status := monitor.Status{Runtime: "UNKNOWN"}
+		if a.monitor != nil {
+			status = a.monitor.Status(session)
+		}
+		result = append(result, item{TaskID: session.TaskID, Status: status})
+	}
+	respond(w, http.StatusOK, result, err)
 }
 
 func (a *api) sessionError(w http.ResponseWriter, err error) {

@@ -38,10 +38,10 @@ func TestMultipleHarnessesAndImmutableIdentity(t *testing.T) {
 	}
 	a := &fakeHarness{items: map[string]harness.Session{}}
 	b := &fakeHarness{items: map[string]harness.Session{}, fail: true}
-	handler := NewWithHarnesses(db, "localhost:7890", http.NotFoundHandler(), []harness.Adapter{
+	handler := New(Options{Store: db, Authority: "localhost:7890", SPA: http.NotFoundHandler(), Adapters: []harness.Adapter{
 		{Type: "alpha", InstanceKey: "instance", Client: a},
 		{Type: "beta", InstanceKey: "instance", Client: b},
-	})
+	}})
 	send := func(method, path, body string) *httptest.ResponseRecorder {
 		t.Helper()
 		req := httptest.NewRequest(method, "http://localhost:7890/api/v1"+path, strings.NewReader(body))
@@ -133,7 +133,7 @@ func TestSessionStartRetryAndBinding(t *testing.T) {
 		t.Fatal(err)
 	}
 	fake := &fakeHarness{items: map[string]harness.Session{}, fail: true}
-	handler := NewWithHarness(db, "localhost:7890", http.NotFoundHandler(), fake, "test-instance")
+	handler := New(Options{Store: db, Authority: "localhost:7890", SPA: http.NotFoundHandler(), Adapters: []harness.Adapter{{Type: "opencode", InstanceKey: "test-instance", Client: fake}}})
 	send := func(method, path, body string) int {
 		t.Helper()
 		req := httptest.NewRequest(method, "http://localhost:7890"+path, strings.NewReader(body))

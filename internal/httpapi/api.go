@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"crypto/subtle"
 	"database/sql"
 	"encoding/json"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/daussho/demiurge/internal/harness"
+	"github.com/daussho/demiurge/internal/monitor"
 	"github.com/daussho/demiurge/internal/store"
 	"github.com/go-chi/chi/v5"
 )
@@ -26,29 +28,29 @@ type api struct {
 	feeds     map[chan struct{}]struct{}
 	sessionMu sync.Mutex
 	adapters  []harness.Adapter
+	monitor   *monitor.Manager
 }
 
-func New(db *store.Store, authority string, spa http.Handler) http.Handler {
-	return NewWithHarness(db, authority, spa, nil, "")
+// Options configures the HTTP API. Store, Authority and SPA are required.
+// A nil MonitorContext disables monitoring; otherwise cancellation stops it.
+type Options struct {
+	Store           *store.Store
+	Authority       string
+	SPA             http.Handler
+	Adapters        []harness.Adapter
+	AgentCredential string
+	MonitorContext  context.Context
 }
 
-func NewWithHarness(db *store.Store, authority string, spa http.Handler, code harness.Sessions, instanceKey string) http.Handler {
-	var adapters []harness.Adapter
-	if code != nil {
-		adapters = append(adapters, harness.Adapter{Type: "opencode", InstanceKey: instanceKey, Client: code})
+func New(options Options) http.Handler {
+	a := &api{store: options.Store, feeds: make(map[chan struct{}]struct{}), adapters: append([]harness.Adapter(nil), options.Adapters...)}
+	if options.MonitorContext != nil {
+		a.monitor = monitor.New(options.Store, options.Adapters, a.broadcast)
+		a.monitor.Start(options.MonitorContext)
 	}
-	return NewWithHarnesses(db, authority, spa, adapters)
-}
-
-func NewWithHarnesses(db *store.Store, authority string, spa http.Handler, adapters []harness.Adapter) http.Handler {
-	return NewWithAgentCredential(db, authority, spa, adapters, "")
-}
-
-func NewWithAgentCredential(db *store.Store, authority string, spa http.Handler, adapters []harness.Adapter, credential string) http.Handler {
-	a := &api{store: db, feeds: make(map[chan struct{}]struct{}), adapters: append([]harness.Adapter(nil), adapters...)}
 	r := chi.NewRouter()
-	r.Use(localOnly(authority))
-	r.Use(agentAccess(credential))
+	r.Use(localOnly(options.Authority))
+	r.Use(agentAccess(options.AgentCredential))
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Get("/workspaces", a.workspaces)
 		r.Post("/workspaces", a.createWorkspace)
@@ -68,13 +70,14 @@ func NewWithAgentCredential(db *store.Store, authority string, spa http.Handler,
 		r.Post("/tasks/{id}/sessions/{sessionID}/viewer", a.sessionViewer)
 		r.Get("/harnesses", a.harnesses)
 		r.Get("/board/events", a.events)
+		r.Get("/board/session-statuses", a.boardSessionStatuses)
 	})
 	r.Get("/*", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api" || (len(r.URL.Path) >= 5 && r.URL.Path[:5] == "/api/") {
 			http.NotFound(w, r)
 			return
 		}
-		spa.ServeHTTP(w, r)
+		options.SPA.ServeHTTP(w, r)
 	})
 	return r
 }
@@ -175,16 +178,23 @@ func parseID(w http.ResponseWriter, raw string, optional bool) (int64, bool) {
 
 func (a *api) changed(w http.ResponseWriter, status int, value any, err error) {
 	if err == nil {
-		a.mu.Lock()
-		for feed := range a.feeds {
-			select {
-			case feed <- struct{}{}:
-			default:
-			}
+		a.broadcast()
+		if a.monitor != nil {
+			a.monitor.Refresh()
 		}
-		a.mu.Unlock()
 	}
 	respond(w, status, value, err)
+}
+
+func (a *api) broadcast() {
+	a.mu.Lock()
+	for feed := range a.feeds {
+		select {
+		case feed <- struct{}{}:
+		default:
+		}
+	}
+	a.mu.Unlock()
 }
 
 func (a *api) workspaces(w http.ResponseWriter, r *http.Request) {

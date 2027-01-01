@@ -34,6 +34,12 @@ func (s *Store) Sessions(ctx context.Context, taskID int64) ([]Session, error) {
 	return list(ctx, s.db, sq.Select(sessionColumns).From("sessions").Where(sq.Eq{"task_id": taskID}).OrderBy("id"), scanSession)
 }
 
+// BoundSessions returns explicit bindings only; pending creations have no
+// verified upstream session to monitor.
+func (s *Store) BoundSessions(ctx context.Context) ([]Session, error) {
+	return list(ctx, s.db, sq.Select(sessionColumns).From("sessions").Where(sq.Eq{"state": "BOUND"}).OrderBy("id"), scanSession)
+}
+
 func (s *Store) Workspace(ctx context.Context, id int64) (Workspace, error) {
 	return scanWorkspace(sq.Select("id", "name", "root_dir").From("workspaces").Where(sq.Eq{"id": id}).RunWith(s.db).QueryRowContext(ctx))
 }

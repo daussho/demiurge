@@ -27,7 +27,7 @@ func TestAgentScopeAndActivity(t *testing.T) {
 		t.Fatal(err)
 	}
 	fake := &fakeHarness{items: map[string]harness.Session{"ses_existing": {ID: "ses_existing", WorkingDirectory: workspace.RootDir}}}
-	handler := NewWithAgentCredential(db, "localhost:7890", http.NotFoundHandler(), []harness.Adapter{{Type: "opencode", InstanceKey: "server", Client: fake}}, "secret")
+	handler := New(Options{Store: db, Authority: "localhost:7890", SPA: http.NotFoundHandler(), Adapters: []harness.Adapter{{Type: "opencode", InstanceKey: "server", Client: fake}}, AgentCredential: "secret"})
 	send := func(method, path, body, token string) int {
 		req := httptest.NewRequest(method, "http://localhost:7890/api/v1"+path, strings.NewReader(body))
 		req.Header.Set("Authorization", "Bearer "+token)

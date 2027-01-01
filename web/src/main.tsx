@@ -17,7 +17,9 @@ type Workspace = { id: number; name: string; root_dir: string };
 type Project = { id: number; workspace_id: number; name: string };
 type Task = { id: number; workspace_id: number; project_id: number | null; title: string; description: string; lifecycle: Lifecycle };
 type Activity = { id: number; kind: string; created_at: string; actor: string };
-type Session = { id: number; harness_type: string; external_id: string; instance_key: string; working_directory: string; state: 'PENDING' | 'BOUND' };
+type Runtime = 'RUNNING' | 'IDLE' | 'ERROR' | 'UNKNOWN';
+type SessionStatus = { task_id: number; runtime: Runtime; permissions: number; forms: number };
+type Session = { id: number; harness_type: string; external_id: string; instance_key: string; working_directory: string; state: 'PENDING' | 'BOUND'; runtime: Runtime; permissions: number; forms: number };
 type Harness = { type: string; instance_key: string };
 type Editor = 'workspace' | 'project' | 'task';
 
@@ -35,6 +37,7 @@ function App() {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [activities, setActivities] = useState<Activity[]>([]);
   const [sessions, setSessions] = useState<Session[]>([]);
+  const [sessionStatuses, setSessionStatuses] = useState<SessionStatus[]>([]);
   const [harnesses, setHarnesses] = useState<Harness[]>([]);
   const [selectedHarness, setSelectedHarness] = useState('');
   const [sessionID, setSessionID] = useState('');
@@ -65,12 +68,13 @@ function App() {
   useEffect(() => {
     const controller = new AbortController();
     const get = <T,>(path: string) => request<T>(path, 'GET', undefined, controller.signal);
-    Promise.all([get<Workspace[]>('/workspaces'), get<Project[]>('/projects'), get<Task[]>('/tasks'), get<Harness[]>('/harnesses')])
-      .then(([nextWorkspaces, nextProjects, nextTasks, nextHarnesses]) => {
+    Promise.all([get<Workspace[]>('/workspaces'), get<Project[]>('/projects'), get<Task[]>('/tasks'), get<Harness[]>('/harnesses'), get<SessionStatus[]>('/board/session-statuses')])
+      .then(([nextWorkspaces, nextProjects, nextTasks, nextHarnesses, nextStatuses]) => {
         setWorkspaces(nextWorkspaces);
         setProjects(nextProjects);
         setTasks(nextTasks);
         setHarnesses(nextHarnesses);
+        setSessionStatuses(nextStatuses);
         setSelectedHarness(current => nextHarnesses.some(item => JSON.stringify([item.type, item.instance_key]) === current) ? current :
           nextHarnesses.length ? JSON.stringify([nextHarnesses[0].type, nextHarnesses[0].instance_key]) : '');
       })
@@ -245,7 +249,7 @@ function App() {
               <h2><Badge tone={status}>{labels[status]}</Badge> <span className="muted">{cards.length}</span></h2>
               {cards.map(item => <TaskCard key={item.id} selected={item.id === taskID} onSelect={() => setTaskID(item.id)}
                 meta={`#${item.id}${!workspace ? ` · ${workspaces.find(w => w.id === item.workspace_id)?.name ?? ''}` : ''}`}
-                title={item.title}><Badge>Session status not monitored</Badge></TaskCard>)}
+                title={item.title}><Badge>{boardRuntime(sessionStatuses.filter(status => status.task_id === item.id))}</Badge></TaskCard>)}
               {!cards.length && <p className="muted">No tasks</p>}
             </section>;
           })}
@@ -275,7 +279,8 @@ function App() {
           <p className="eyebrow">Sessions</p>
           {sessions.length === 0 && <p className="muted">No linked session.</p>}
           {sessions.map(session => <div key={session.id}>
-            <p><strong>{session.harness_type}</strong> · {session.external_id} · {session.state === 'BOUND' ? 'Runtime unknown' : 'Creation pending'}</p>
+            <p><strong>{session.harness_type}</strong> · {session.external_id} · {session.state === 'BOUND' ? `Runtime: ${session.runtime.toLowerCase()}` : 'Creation pending'}</p>
+            {session.state === 'BOUND' && session.permissions + session.forms > 0 && <p className="muted">Needs input: {session.permissions} permission, {session.forms} question</p>}
             <p className="muted">{session.working_directory}</p>
             {session.state === 'BOUND' && session.harness_type === 'opencode' && <>
               <Button onClick={() => void openViewer(session)}>Open session</Button>
@@ -338,6 +343,16 @@ function App() {
       </form>
     </Dialog>
   </>;
+}
+
+function boardRuntime(statuses: SessionStatus[]): string {
+  if (!statuses.length) return 'No monitored session';
+  const pending = statuses.reduce((total, s) => total + s.permissions + s.forms, 0);
+  if (pending) return `Needs input · ${pending}`;
+  if (statuses.some(s => s.runtime === 'ERROR')) return 'Session error';
+  if (statuses.some(s => s.runtime === 'RUNNING')) return 'Agent running';
+  if (statuses.some(s => s.runtime === 'UNKNOWN')) return 'Runtime unknown';
+  return 'Agent idle';
 }
 
 createRoot(document.getElementById('root')!).render(<App />);

@@ -61,8 +61,12 @@ Use SQLite foreign keys, a busy timeout, short transactions, and safe SQLite bac
 - Keep harness-specific API details in adapters. The task-facing session workflow depends on a small `harness.Sessions` interface; OpenCode is the first adapter. Extend the interface only when an actual behavior needs it, and do not assume all harnesses expose identical monitoring events.
 - A task can link multiple equally ranked sessions across harnesses. Each session is permanently bound to a harness type, harness instance, and external session ID, which together form the unique binding key. Use a new session to switch harnesses. The registry can hold multiple adapters; the current daemon configuration exposes only one OpenCode instance until additional adapters and configuration are implemented. This supersedes the TRD's decision against a generic adapter interface.
 - Target OpenCode **v2.6.7** for the initial compatibility check. Validate authenticated access, multi-root routing, external viewer links and explicit session identity in the PoC. Start with an external viewer and require explicit binding for existing sessions.
-- OpenCode settings live in `~/.demiurge/config.yaml` under `opencode.url` and `opencode.spawn_if_missing`. A newly created config enables auto-spawn at `http://127.0.0.1:4096`; set `spawn_if_missing: false` to connect only. `DEMI_OPENCODE_URL` overrides the URL and `DEMI_OPENCODE_PASSWORD` supplies credentials for an existing server. Restart Demiurge after changes. Auto-spawn starts a child only when the port is free, never takes ownership of an existing server, and stops only its own child. The task UI passes the linked session ID and a single-use pairing code to the OpenCode web viewer. Session monitoring is not implemented.
+- OpenCode settings live in `~/.demiurge/config.yaml` under `opencode.url` and `opencode.spawn_if_missing`. A newly created config enables auto-spawn at `http://127.0.0.1:4096`; set `spawn_if_missing: false` to connect only. `DEMI_OPENCODE_URL` overrides the URL and `DEMI_OPENCODE_PASSWORD` supplies credentials for an existing server. Restart Demiurge after changes. Auto-spawn starts a child only when the port is free, never takes ownership of an existing server, and stops only its own child. The task UI passes the linked session ID and a single-use pairing code to the OpenCode web viewer.
 - Maintain one global upstream SSE connection per configured OpenCode server. Reconcile at startup and reconnect; no periodic polling. Deliver board updates to browsers on a separate UI SSE endpoint.
+- Runtime and pending permission/form observations are volatile and cleared on
+  disconnect. Reconciliation buffers events while reading snapshots, and
+  unverified sessions remain unknown. These observations never alter lifecycle.
+  Decision-model evaluation and persistent attention activity are not implemented.
 - The decision client calls an OpenAI-compatible endpoint directly, with no tools. Disable it by default and use a configurable **60-second** debounce when enabled. Explicit attention signals bypass inference. New work, disconnects and lifecycle changes invalidate stale evaluations.
 
 ## HTTP endpoint convention
@@ -80,6 +84,7 @@ Use plural names for resource collections, lowercase kebab-case for path segment
 | Sessions | `POST /sessions/{id}/ack`, `POST /sessions/{id}/abort` |
 | Harness selection | `GET /harnesses`; `POST /tasks/{id}/sessions/new` with harness type, instance key and an idempotency request key; `POST /tasks/{id}/sessions/{sessionID}/retry` |
 | Board | `GET /board/events` for UI SSE |
+| Board monitoring | `GET /board/session-statuses` for session runtime and pending input counts |
 
 Both the SPA and CLI use the same API prefix and routes. UI SSE follows the same prefix (`GET /api/v1/board/events`). This route map supersedes the illustrative paths in the TRD. SPA pages and assets stay outside the API prefix. Upstream OpenCode endpoints keep their own paths.
 

@@ -11,8 +11,53 @@ import (
 	"testing"
 	"time"
 
+	"github.com/daussho/demiurge/internal/harness"
 	"github.com/daussho/demiurge/internal/store"
 )
+
+type lifecycleHarness struct {
+	*fakeHarness
+	started chan struct{}
+	stopped chan struct{}
+}
+
+func (f *lifecycleHarness) Snapshot(context.Context, string) (harness.Snapshot, error) {
+	return harness.Snapshot{Runtime: "IDLE"}, nil
+}
+
+func (f *lifecycleHarness) Stream(ctx context.Context, connected func() error, _ func(harness.Observation)) error {
+	if err := connected(); err != nil {
+		return err
+	}
+	close(f.started)
+	<-ctx.Done()
+	close(f.stopped)
+	return ctx.Err()
+}
+
+func TestMonitoringFollowsOptionsContext(t *testing.T) {
+	db, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	client := &lifecycleHarness{fakeHarness: &fakeHarness{}, started: make(chan struct{}), stopped: make(chan struct{})}
+	_ = New(Options{Store: db, Authority: "localhost:7890", SPA: http.NotFoundHandler(),
+		Adapters: []harness.Adapter{{Type: "test", InstanceKey: "server", Client: client}}, MonitorContext: ctx})
+	select {
+	case <-client.started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("monitor did not start")
+	}
+	cancel()
+	select {
+	case <-client.stopped:
+	case <-time.After(5 * time.Second):
+		t.Fatal("monitor did not stop")
+	}
+}
 
 func TestBoardAPI(t *testing.T) {
 	root := t.TempDir()
@@ -21,7 +66,7 @@ func TestBoardAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	handler := New(db, "localhost:7890", http.NotFoundHandler())
+	handler := New(Options{Store: db, Authority: "localhost:7890", SPA: http.NotFoundHandler()})
 	server := httptest.NewServer(handler)
 	defer server.Close()
 	send := func(method, path, body, origin string) *http.Response {

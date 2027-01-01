@@ -109,8 +109,11 @@ func serve(ctx context.Context) error {
 		adapters = append(adapters, harness.Adapter{Type: "opencode", InstanceKey: instanceKey, Client: code})
 	}
 	server := &http.Server{
-		Addr:              config.Address,
-		Handler:           httpapi.NewWithAgentCredential(db, config.Address, web.Handler(), adapters, credential),
+		Addr: config.Address,
+		Handler: httpapi.New(httpapi.Options{
+			Store: db, Authority: config.Address, SPA: web.Handler(),
+			Adapters: adapters, AgentCredential: credential, MonitorContext: ctx,
+		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		IdleTimeout:       60 * time.Second,

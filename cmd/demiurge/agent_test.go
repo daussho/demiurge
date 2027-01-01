@@ -23,7 +23,7 @@ func TestAgentCLI(t *testing.T) {
 		t.Fatal(err)
 	}
 	server := httptest.NewUnstartedServer(nil)
-	server.Config.Handler = httpapi.NewWithAgentCredential(db, server.Listener.Addr().String(), http.NotFoundHandler(), nil, "secret")
+	server.Config.Handler = httpapi.New(httpapi.Options{Store: db, Authority: server.Listener.Addr().String(), SPA: http.NotFoundHandler(), AgentCredential: "secret"})
 	server.Start()
 	defer server.Close()
 	run := func(args ...string) string {
