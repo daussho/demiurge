@@ -1,0 +1,413 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Demiurge — Preview tema terracotta</title>
+  <style>
+    :root {
+      --canvas: #f5f3ef; --paper: #fffdfa; --board: #faf8f5; --column: #f1eeea;
+      --ink: #292622; --muted: #665e55; --line: #e8e1d8; --control-border: #948679;
+      --primary: #a84e36; --primary-hover: #913e2b; --primary-pressed: #793324;
+      --wash: #f7e7e0; --on-primary: #ffffff; --focus: var(--primary);
+      --neutral-ink: #514a43; --neutral-bg: #eee9e3;
+      --running-ink: #245587; --running-bg: #e2eefb;
+      --action-ink: #744800; --action-bg: #faebc9;
+      --review-ink: #5c417a; --review-bg: #eee5f6;
+      --done-ink: #245b40; --done-bg: #e1f0e7;
+      --error-ink: #972f35; --error-bg: #fbe5e7;
+      --hold-ink: #595144; --hold-bg: #f1ebdc;
+      --shadow: #4d302014; --overlay: #29262265;
+      font: 14px/1.5 system-ui, sans-serif;
+      color: var(--ink); background: var(--canvas);
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    button, input, select { font: inherit; }
+    button, select { cursor: pointer; }
+    a { color: var(--primary); }
+    :focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+    h1, h2, h3, p { margin: 0; }
+    .wrap { max-width: 1500px; margin: auto; padding: clamp(16px, 4vw, 54px); }
+    .eyebrow { font-size: 11px; font-weight: 750; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+    .intro h1 { font-size: clamp(34px, 5vw, 62px); font-weight: 650; letter-spacing: -.065em; line-height: 1.08; margin: 8px 0 10px; }
+    .intro > p:last-child { color: var(--muted); }
+    .palette { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 24px 0; }
+    .option { display: flex; align-items: center; gap: 12px; text-align: left; min-width: 0; padding: 12px; background: var(--paper); border: 1px solid var(--line); border-radius: 12px; color: var(--ink); }
+    .option[aria-pressed="true"] { border-color: var(--primary); background: var(--wash); box-shadow: inset 0 0 0 1px var(--primary); }
+    .chip { width: 32px; height: 32px; flex: 0 0 32px; border-radius: 9px; background: var(--swatch); }
+    .option strong, .option small { display: block; }
+    .option small { color: var(--muted); font-family: ui-monospace, monospace; }
+    .theme-note { margin: -12px 0 19px; color: var(--muted); font-size: 13px; }
+    .app { background: var(--paper); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; box-shadow: 0 20px 55px var(--shadow); }
+    .topbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+    .brand { display: flex; align-items: center; gap: 9px; font-weight: 750; }
+    .mark { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; color: var(--on-primary); background: var(--primary); }
+    .primary, .secondary { padding: 6px 11px; border-radius: 8px; border: 1px solid transparent; font-weight: 650; }
+    .primary { background: var(--primary); color: var(--on-primary); }
+    .primary:hover { background: var(--primary-hover); }
+    .primary:active { background: var(--primary-pressed); }
+    .primary:disabled { background: var(--neutral-bg); color: var(--neutral-ink); cursor: not-allowed; }
+    .secondary { background: var(--paper); color: var(--ink); border-color: var(--control-border); }
+    .layout { display: grid; grid-template-columns: 165px minmax(0, 1fr) 255px; min-height: 455px; }
+    .sidebar { border-right: 1px solid var(--line); padding: 16px 10px; }
+    .sidebar .eyebrow { margin: 20px 8px 6px; }
+    .nav { padding: 7px 8px; color: var(--muted); }
+    .nav.current { background: var(--wash); color: var(--primary); font-weight: 750; border-radius: 7px; }
+    .nav.project { padding-left: 20px; font-size: 13px; }
+    .board { min-width: 0; padding: 18px 15px; background: var(--board); }
+    .board-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 15px; }
+    .board h2 { font-size: 25px; line-height: 1.2; letter-spacing: -.04em; }
+    .subtle { color: var(--muted); font-size: 12px; }
+    .columns { display: grid; grid-template-columns: repeat(4, minmax(145px, 1fr)); gap: 9px; overflow-x: auto; padding: 2px 2px 10px; }
+    .column { min-height: 275px; background: var(--column); border-radius: 10px; padding: 8px; }
+    .column h3 { font-size: 12px; display: flex; justify-content: space-between; align-items: center; gap: 4px; margin: 0 0 9px; }
+    .column h3 span { font-weight: 500; color: var(--muted); }
+    .card { display: block; width: 100%; margin: 0 0 7px; padding: 8px; text-align: left; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 8px; }
+    .card[aria-pressed="true"] { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); }
+    .card strong { display: block; margin: 4px 0 8px; line-height: 1.25; }
+    .badge { display: inline-block; padding: 2px 6px; border-radius: 5px; font-size: 11px; color: var(--neutral-ink); background: var(--neutral-bg); }
+    .running { color: var(--running-ink); background: var(--running-bg); }
+    .action { color: var(--action-ink); background: var(--action-bg); }
+    .review { color: var(--review-ink); background: var(--review-bg); }
+    .done { color: var(--done-ink); background: var(--done-bg); }
+    .hold { color: var(--hold-ink); background: var(--hold-bg); }
+    .error { color: var(--error-ink); background: var(--error-bg); }
+    .closed { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+    .side-detail { border-left: 1px solid var(--line); padding: 16px; overflow-wrap: anywhere; }
+    .side-detail h2 { font-size: 20px; line-height: 1.2; letter-spacing: -.03em; margin: 5px 0 8px; }
+    .detail-block { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 13px; }
+    .detail-block .eyebrow { margin-bottom: 4px; }
+    .detail-block p:not(.eyebrow) { font-size: 13px; }
+    .detail-link { display: inline-block; margin-top: 7px; padding: 3px 0; background: none; border: 0; color: var(--primary); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+    dialog { width: min(390px, calc(100% - 32px)); padding: 20px; background: var(--paper); color: var(--ink); border: 1px solid var(--line); border-radius: 14px; }
+    dialog::backdrop { background: var(--overlay); }
+    dialog h2 { margin-bottom: 10px; }
+    dialog input { width: 100%; margin: 5px 0 12px; padding: 7px; border: 1px solid var(--control-border); border-radius: 6px; }
+    .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+    .footer { color: var(--muted); font-size: 12px; margin-top: 12px; }
+    [hidden] { display: none !important; }
+    .reference { margin-top: 36px; }
+    .reference h2 { margin-bottom: 4px; font-size: 24px; letter-spacing: -.04em; }
+    .reference > p { color: var(--muted); }
+    .reference-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 12px; margin-top: 14px; }
+    .token-panel, .export { background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+    .token-panel h3 { margin-bottom: 8px; }
+    .token-panel dl { margin: 0; }
+    .token-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; padding: 7px 0; border-top: 1px solid var(--line); }
+    .token-row dt { min-width: 0; font-weight: 650; }
+    .token-row dd { margin: 0; color: var(--muted); font-size: 12px; }
+    .token-row .usage { grid-column: 1 / -1; }
+    .token-dot { display: inline-block; margin-right: 6px; width: 12px; height: 12px; vertical-align: -.1em; border: 1px solid var(--line); border-radius: 3px; background: var(--sample); }
+    .specimens { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+    .export { margin-top: 12px; }
+    .export summary { cursor: pointer; font-weight: 650; }
+    .export pre { margin-bottom: 0; overflow-x: auto; }
+    @media (max-width: 1180px) {
+      .layout { grid-template-columns: 135px minmax(0, 1fr); }
+      .side-detail { grid-column: 2; border-left: 0; border-top: 1px solid var(--line); }
+      .sidebar { grid-row: span 2; }
+    }
+    @media (max-width: 650px) {
+      .palette { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .layout { display: block; }
+      .sidebar { display: none; }
+      .column { min-height: 180px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <header class="intro">
+      <p class="eyebrow">Demiurge · Eksplorasi tema MVP</p>
+      <h1>Empat pilihan terracotta</h1>
+      <p>Ganti warna untuk melihat efeknya pada tombol, navigasi, dan kartu terpilih di board yang sama.</p>
+    </header>
+    <div class="palette" role="group" aria-label="Warna primary">
+      <button class="option" type="button" aria-pressed="true" data-color="#A84E36" data-hover="#913E2B" data-pressed="#793324" data-wash="#F7E7E0" data-note="Rekomendasi · hangat dan seimbang untuk board yang padat.">
+        <span class="chip" style="--swatch:#a84e36"></span><span><strong>Classic Clay</strong><small>#A84E36</small></span>
+      </button>
+      <button class="option" type="button" aria-pressed="false" data-color="#B84E2C" data-hover="#A03E20" data-pressed="#863319" data-wash="#FDF4EE" data-note="Oranye bata yang lebih cerah dan terasa energik.">
+        <span class="chip" style="--swatch:#b84e2c"></span><span><strong>Burnt Sienna</strong><small>#B84E2C</small></span>
+      </button>
+      <button class="option" type="button" aria-pressed="false" data-color="#9C514C" data-hover="#87413D" data-pressed="#713532" data-wash="#F5E6E5" data-note="Nuansa merah mawar yang lebih lembut di atas permukaan netral.">
+        <span class="chip" style="--swatch:#9c514c"></span><span><strong>Dusty Rosewood</strong><small>#9C514C</small></span>
+      </button>
+      <button class="option" type="button" aria-pressed="false" data-color="#823F30" data-hover="#703326" data-pressed="#5C2A20" data-wash="#F2E5DF" data-note="Merah tanah yang lebih gelap dengan kontras paling kuat.">
+        <span class="chip" style="--swatch:#823f30"></span><span><strong>Red Earth</strong><small>#823F30</small></span>
+      </button>
+    </div>
+    <p class="theme-note" id="theme-note" aria-live="polite">Rekomendasi · hangat dan seimbang untuk board yang padat.</p>
+    <section class="app" aria-label="Preview aplikasi Demiurge">
+      <header class="topbar">
+        <div class="brand"><span class="mark" aria-hidden="true">D</span> Demiurge</div>
+        <button type="button" class="primary" id="capture">+ Quick capture</button>
+      </header>
+      <div class="layout">
+        <aside class="sidebar" aria-label="Contoh navigasi workspace">
+          <div class="nav">Home / Attention</div>
+          <p class="eyebrow">Workspaces</p>
+          <div class="nav current">Work</div>
+          <div class="nav project">Replenishment</div>
+          <div class="nav project">Expiry Date</div>
+          <div class="nav">Personal</div>
+        </aside>
+        <section class="board" aria-label="Kanban workspace Work">
+          <div class="board-head">
+            <div><p class="eyebrow">Workspace</p><h2>Work</h2><p class="subtle">~/Documents/work</p></div>
+            <select class="secondary" id="projects" aria-label="Filter project">
+              <option value="">All projects</option><option>Replenishment</option><option>Expiry Date</option><option>Tanpa project</option>
+            </select>
+          </div>
+          <div class="columns">
+            <section class="column" id="todo"><h3>Todo <span>1</span></h3>
+              <button type="button" class="card" data-task="capture" aria-pressed="false"><span class="subtle">W-18</span><strong>Improve caching</strong><span class="badge">No session</span></button>
+            </section>
+            <section class="column"><h3>In Progress <span>2</span></h3>
+              <button type="button" class="card" data-task="allocation" aria-pressed="false"><span class="subtle">W-14</span><strong>Allocation rules</strong><span class="badge running">1 running</span></button>
+              <button type="button" class="card" data-task="schema" aria-pressed="false"><span class="subtle">W-19</span><strong>Explore schema</strong><span class="badge">Idle</span></button>
+            </section>
+            <section class="column"><h3>Needs Action <span>1</span></h3>
+              <button type="button" class="card" data-task="stock" aria-pressed="false"><span class="subtle">W-16</span><strong>Stock discrepancy</strong><span class="badge action">Permission needed</span></button>
+            </section>
+            <section class="column"><h3>Needs Review <span>1</span></h3>
+              <button type="button" class="card" data-task="expiry" aria-pressed="true"><span class="subtle">W-15</span><strong>Expiry validation</strong><span class="badge review">Result ready</span></button>
+            </section>
+          </div>
+          <div class="closed"><span class="badge hold">On Hold · 1</span><span class="badge done">Completed · 2</span><span class="badge">Cancelled · 1</span></div>
+        </section>
+        <aside class="side-detail" aria-label="Detail task" aria-live="polite">
+          <p class="eyebrow" id="task-id">W-15 · Expiry Date</p>
+          <h2 id="task-title">Expiry validation</h2>
+          <span class="badge review" id="task-status">Needs Review · Idle</span>
+          <div class="detail-block"><p class="eyebrow">Latest checkpoint</p><p id="checkpoint">Validasi sudah diimplementasikan dan PR siap direview.</p></div>
+          <div class="detail-block"><p class="eyebrow">Next step</p><p id="next-step">Review migration dan hasil test.</p></div>
+          <div class="detail-block"><p class="eyebrow">Sessions</p><p id="session">Implementation · Idle</p><button class="detail-link" type="button" id="session-link">Open in OpenCode ↗</button></div>
+          <div class="detail-block"><p class="eyebrow">Activity</p><p id="activity">10:20 · Result ready</p></div>
+        </aside>
+      </div>
+    </section>
+    <p class="footer">Data contoh. Pilihan tema, filter, detail task, dan quick capture bisa dicoba; perubahan hanya berlaku selama preview terbuka.</p>
+    <section class="reference" aria-labelledby="reference-title">
+      <p class="eyebrow">Referensi implementasi · Light theme</p>
+      <h2 id="reference-title">Palet dan design tokens</h2>
+      <p>Gunakan token berdasarkan perannya. Pilihan tema mengubah aksen terracotta; netral dan warna status tetap sama.</p>
+      <div class="reference-grid">
+        <section class="token-panel">
+          <h3>Aksen dan interaksi</h3>
+          <div class="specimens">
+            <button class="primary" type="button" id="sample-capture">Tombol utama</button>
+            <button class="primary" type="button" disabled>Disabled</button>
+          </div>
+          <dl id="brand-tokens"></dl>
+        </section>
+        <section class="token-panel">
+          <h3>Permukaan dan teks</h3>
+          <dl id="neutral-tokens"></dl>
+        </section>
+        <section class="token-panel">
+          <h3>Status dan feedback</h3>
+          <dl id="semantic-tokens"></dl>
+        </section>
+      </div>
+      <details class="export">
+        <summary>CSS custom properties · tema terpilih</summary>
+        <pre><code id="css-tokens"></code></pre>
+      </details>
+      <p class="footer">Selalu sertakan label teks pada badge. Gunakan <code>--line</code> untuk pemisah dekoratif dan <code>--control-border</code> untuk batas input atau kontrol.</p>
+    </section>
+    <dialog id="capture-dialog">
+      <form method="dialog" id="capture-form">
+        <h2>Quick capture</h2>
+        <label for="capture-title">Judul task</label>
+        <input id="capture-title" type="text" required maxlength="100" autofocus>
+        <div class="dialog-actions">
+          <button class="secondary" type="submit" formnovalidate value="cancel">Batal</button>
+          <button class="primary" type="submit" value="save">Simpan ke Todo</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="viewer-dialog" aria-labelledby="viewer-title">
+      <form method="dialog">
+        <h2 id="viewer-title">OpenCode viewer</h2>
+        <p>Di aplikasi, tombol ini membuka session OpenCode terkait. Preview ini memakai session contoh.</p>
+        <div class="dialog-actions"><button class="primary" type="submit">Tutup</button></div>
+      </form>
+    </dialog>
+  </main>
+  <script>
+    const tokenGroups = {
+      brand: [
+        ["primary", "Aksi utama, tautan, dan border kartu terpilih."],
+        ["primary-hover", "Hover tombol utama."],
+        ["primary-pressed", "Tombol utama saat ditekan."],
+        ["on-primary", "Teks dan ikon di atas ketiga warna tombol utama."],
+        ["wash", "Latar navigasi dan pilihan aktif; gunakan teks primary."],
+        ["focus", "Outline fokus keyboard, 2 px dengan offset 3 px."]
+      ],
+      neutral: [
+        ["canvas", "Latar halaman."],
+        ["paper", "Kartu, sidebar, panel detail, dan dialog."],
+        ["board", "Latar area Kanban."],
+        ["column", "Latar kolom Kanban."],
+        ["ink", "Teks utama dan judul."],
+        ["muted", "Teks sekunder, waktu, dan metadata."],
+        ["line", "Pemisah dan batas permukaan dekoratif."],
+        ["control-border", "Batas input dan kontrol sekunder."],
+        ["shadow", "Bayangan panel."],
+        ["overlay", "Backdrop dialog."]
+      ],
+      semantic: [
+        ["neutral", "Todo / Idle / Unknown / Cancelled", "Jaga label Idle dan Unknown tetap berbeda. Pasangan ini juga dipakai pada kontrol disabled.", ""],
+        ["running", "Running", "Runtime aktif. In Progress tanpa session running tetap netral.", "running"],
+        ["action", "Needs Action", "Pertanyaan, izin, atau intervensi yang menunggu user.", "action"],
+        ["review", "Needs Review", "Hasil tersedia untuk ditinjau.", "review"],
+        ["hold", "On Hold", "Task ditahan oleh user.", "hold"],
+        ["done", "Completed", "Task diselesaikan oleh user.", "done"],
+        ["error", "Error / Evaluation Failed", "Kegagalan runtime atau evaluasi; tampilkan sumbernya pada label.", "error"]
+      ]
+    };
+
+    function renderTokens() {
+      const styles = getComputedStyle(document.documentElement);
+      const css = [];
+      function value(token) {
+        const hex = styles.getPropertyValue(`--${token}`).trim().toUpperCase();
+        css.push(`  --${token}: ${token === "focus" ? "var(--primary)" : hex};`);
+        return hex;
+      }
+      function addRow(list, title, values, usage) {
+        const row = document.createElement("div");
+        row.className = "token-row";
+        const label = document.createElement("dt");
+        label.append(title);
+        const swatches = document.createElement("dd");
+        values.forEach(([name, hex]) => {
+          const swatch = document.createElement("div");
+          const dot = document.createElement("span");
+          dot.className = "token-dot";
+          dot.style.setProperty("--sample", hex);
+          const code = document.createElement("code");
+          code.textContent = name ? `${name} ${hex}` : hex;
+          swatch.append(dot, code);
+          swatches.append(swatch);
+        });
+        const description = document.createElement("dd");
+        description.className = "usage";
+        description.textContent = usage;
+        row.append(label, swatches, description);
+        list.append(row);
+      }
+      for (const group of ["brand", "neutral"]) {
+        const list = document.querySelector(`#${group}-tokens`);
+        list.replaceChildren();
+        tokenGroups[group].forEach(([token, usage]) => {
+          const title = document.createElement("code");
+          title.textContent = `--${token}`;
+          addRow(list, title, [["", value(token)]], usage);
+        });
+      }
+      const semantic = document.querySelector("#semantic-tokens");
+      semantic.replaceChildren();
+      tokenGroups.semantic.forEach(([token, label, usage, tone]) => {
+        const badge = document.createElement("span");
+        badge.className = `badge ${tone}`;
+        badge.textContent = label;
+        addRow(semantic, badge, [
+          [`${token}-ink`, value(`${token}-ink`)],
+          [`${token}-bg`, value(`${token}-bg`)]
+        ], usage);
+      });
+      document.querySelector("#css-tokens").textContent = `:root {\n${css.join("\n")}\n}`;
+    }
+
+    const themes = [...document.querySelectorAll(".option")];
+    themes.forEach(theme => theme.addEventListener("click", () => {
+      document.documentElement.style.setProperty("--primary", theme.dataset.color);
+      document.documentElement.style.setProperty("--primary-hover", theme.dataset.hover);
+      document.documentElement.style.setProperty("--primary-pressed", theme.dataset.pressed);
+      document.documentElement.style.setProperty("--wash", theme.dataset.wash);
+      themes.forEach(option => option.setAttribute("aria-pressed", option === theme));
+      document.querySelector("#theme-note").textContent = theme.dataset.note;
+      renderTokens();
+    }));
+    renderTokens();
+
+    const tasks = {
+      capture: { project: "Replenishment", status: "Todo", activity: "09:42 · Task captured" },
+      allocation: { project: "Replenishment", status: "In Progress · Running", tone: "running", checkpoint: "Aturan alokasi sudah dipetakan.", next: "Implementasikan aturan untuk stok terbatas.", session: "Allocation · Running", activity: "10:14 · Session started" },
+      schema: { status: "In Progress · Idle", checkpoint: "Daftar tabel terkait sudah diidentifikasi.", next: "Cek relasi stok dan gudang.", session: "Exploration · Idle", activity: "10:08 · Checkpoint updated" },
+      stock: { project: "Replenishment", status: "Needs Action", tone: "action", checkpoint: "Agent menunggu izin akses database.", next: "Tinjau permintaan izin di OpenCode.", session: "Investigation · Permission needed", activity: "10:24 · Permission requested" },
+      expiry: { project: "Expiry Date", status: "Needs Review · Idle", tone: "review", checkpoint: "Validasi sudah diimplementasikan dan PR siap direview.", next: "Review migration dan hasil test.", session: "Implementation · Idle", activity: "10:20 · Result ready" }
+    };
+    const filter = document.querySelector("#projects");
+    const board = document.querySelector(".columns");
+    const sessionLink = document.querySelector("#session-link");
+
+    function selectCard(selected) {
+      board.querySelectorAll(".card").forEach(card => card.setAttribute("aria-pressed", card === selected));
+      const task = selected ? tasks[selected.dataset.task] : {};
+      const status = document.querySelector("#task-status");
+      document.querySelector("#task-id").textContent = selected
+        ? `${selected.querySelector(".subtle").textContent} · ${task.project || "Tanpa project"}`
+        : "Detail task";
+      document.querySelector("#task-title").textContent = selected?.querySelector("strong").textContent || "Tidak ada task";
+      status.hidden = !selected;
+      status.textContent = task.status || "";
+      status.className = `badge ${task.tone || ""}`;
+      document.querySelector("#checkpoint").textContent = task.checkpoint || "Belum ada checkpoint.";
+      document.querySelector("#next-step").textContent = task.next || "—";
+      document.querySelector("#session").textContent = task.session || "Belum ada session.";
+      sessionLink.hidden = !task.session;
+      document.querySelector("#activity").textContent = task.activity || "—";
+    }
+
+    function applyFilter(preferred) {
+      board.querySelectorAll(".card").forEach(card => {
+        card.hidden = Boolean(filter.value && (tasks[card.dataset.task].project || "Tanpa project") !== filter.value);
+      });
+      board.querySelectorAll(".column").forEach(column => {
+        column.querySelector("h3 span").textContent = column.querySelectorAll(".card:not([hidden])").length;
+      });
+      selectCard(preferred && !preferred.hidden ? preferred : board.querySelector(".card:not([hidden])"));
+    }
+
+    board.addEventListener("click", event => {
+      const card = event.target.closest(".card");
+      if (card) selectCard(card);
+    });
+    filter.addEventListener("change", () => applyFilter(board.querySelector('.card[aria-pressed="true"]')));
+    sessionLink.addEventListener("click", () => document.querySelector("#viewer-dialog").showModal());
+
+    const capture = document.querySelector("#capture-dialog");
+    const captureTitle = document.querySelector("#capture-title");
+    let lastTaskID = 19;
+    document.querySelector("#capture").addEventListener("click", () => {
+      captureTitle.value = "";
+      capture.showModal();
+    });
+    document.querySelector("#sample-capture").addEventListener("click", () => document.querySelector("#capture").click());
+    document.querySelector("#capture-form").addEventListener("submit", event => {
+      if (event.submitter.value !== "save") return;
+      event.preventDefault();
+      const title = captureTitle.value.trim();
+      if (!title) {
+        captureTitle.value = "";
+        captureTitle.reportValidity();
+        return;
+      }
+      const id = `W-${++lastTaskID}`;
+      tasks[id] = { status: "Todo", activity: "Baru saja · Task captured" };
+      const card = document.querySelector('#todo .card').cloneNode(true);
+      card.dataset.task = id;
+      card.querySelector(".subtle").textContent = id;
+      card.querySelector("strong").textContent = title;
+      document.querySelector("#todo").append(card);
+      filter.value = "";
+      applyFilter(card);
+      capture.close();
+    });
+  </script>
+</body>
+</html>

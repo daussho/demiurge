@@ -1,0 +1,33 @@
+:root {
+  color-scheme: light;
+  --canvas: #f5f3ef;
+  --paper: #fffdfa;
+  --board: #faf8f5;
+  --column: #f1eeea;
+  --ink: #292622;
+  --muted: #665e55;
+  --line: #e8e1d8;
+  --control-border: #948679;
+  --primary: #a84e36;
+  --primary-hover: #913e2b;
+  --primary-pressed: #793324;
+  --wash: #f7e7e0;
+  --on-primary: #ffffff;
+  --focus: var(--primary);
+  --neutral-ink: #514a43;
+  --neutral-bg: #eee9e3;
+  --running-ink: #245587;
+  --running-bg: #e2eefb;
+  --action-ink: #744800;
+  --action-bg: #faebc9;
+  --review-ink: #5c417a;
+  --review-bg: #eee5f6;
+  --done-ink: #245b40;
+  --done-bg: #e1f0e7;
+  --error-ink: #972f35;
+  --error-bg: #fbe5e7;
+  --hold-ink: #595144;
+  --hold-bg: #f1ebdc;
+  --shadow: #4d302014;
+  --overlay: #29262265;
+}
