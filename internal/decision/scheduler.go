@@ -33,6 +33,15 @@ func NewScheduler(delay time.Duration, evaluator Evaluator) *Scheduler {
 // current. commit must not call back into the scheduler. No automatic retry is
 // performed on failure.
 func (s *Scheduler) Schedule(ctx context.Context, sessionID int64, prepare func(context.Context) (Input, error), commit func(context.Context, Input, Result, error)) {
+	s.schedule(ctx, sessionID, s.delay, prepare, commit)
+}
+
+// ScheduleNow replaces pending work and starts without the debounce delay.
+func (s *Scheduler) ScheduleNow(ctx context.Context, sessionID int64, prepare func(context.Context) (Input, error), commit func(context.Context, Input, Result, error)) {
+	s.schedule(ctx, sessionID, 0, prepare, commit)
+}
+
+func (s *Scheduler) schedule(ctx context.Context, sessionID int64, delay time.Duration, prepare func(context.Context) (Input, error), commit func(context.Context, Input, Result, error)) {
 	s.mu.Lock()
 	if old := s.sessions[sessionID]; old != nil {
 		old.cancel()
@@ -50,7 +59,7 @@ func (s *Scheduler) Schedule(ctx context.Context, sessionID int64, prepare func(
 			}
 			s.mu.Unlock()
 		}()
-		timer := time.NewTimer(s.delay)
+		timer := time.NewTimer(delay)
 		defer timer.Stop()
 		select {
 		case <-workCtx.Done():

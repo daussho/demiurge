@@ -68,8 +68,12 @@ Use SQLite foreign keys, a busy timeout, short transactions, and safe SQLite bac
   and unverified sessions remain unknown. Confirmed attention request identities
   and their significant activities are stored transactionally; disconnect alone
   does not resolve them. These observations never alter lifecycle.
-- The decision client uses Ollaya typed decisions, with no generated summary
-  or tools. It evaluates at most the latest three completed user/assistant
+- Decision evaluation depends on a provider-neutral `Evaluator` interface.
+  Adapters support typed decisions (Ollaya or OpenRouter Decisions API) and
+  OpenAI-compatible chat completions with JSON Schema (local llama.cpp or
+  compatible hosted APIs). Chat output is schema-validated and incomplete
+  generations are rejected. No provider can use tools or generate task summaries.
+  It evaluates at most the latest three completed user/assistant
   turns, bounded before inference. Disable evaluation by default; the sample
   configuration uses local `laya:multilingual` and a **60-second** per-session
   debounce. Explicit attention signals bypass inference. New work, disconnects,

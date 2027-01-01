@@ -21,24 +21,29 @@ type bindings interface {
 type decisionStore interface {
 	DecisionTask(context.Context, int64) (store.Task, int64, error)
 	SaveDecision(context.Context, int64, int64, string, string, string, float64) (bool, error)
+	ReplaceDecision(context.Context, int64, int64, string, string, string, float64) (bool, error)
 	LatestDecision(context.Context, int64) (store.DecisionCheckpoint, error)
 }
 
 type Status struct {
-	Runtime     string  `json:"runtime"`
-	Permissions int     `json:"permissions"`
-	Forms       int     `json:"forms"`
-	Outcome     string  `json:"outcome,omitempty"`
-	Confidence  float64 `json:"confidence,omitempty"`
+	Runtime        string  `json:"runtime"`
+	Permissions    int     `json:"permissions"`
+	Forms          int     `json:"forms"`
+	Outcome        string  `json:"outcome,omitempty"`
+	Confidence     float64 `json:"confidence,omitempty"`
+	DecisionStatus string  `json:"decision_status,omitempty"`
+	DecisionError  string  `json:"decision_error,omitempty"`
 }
 
 type state struct {
-	sessionID   int64
-	runtime     string
-	permissions map[string]bool
-	forms       map[string]bool
-	outcome     string
-	confidence  float64
+	sessionID      int64
+	runtime        string
+	permissions    map[string]bool
+	forms          map[string]bool
+	outcome        string
+	confidence     float64
+	decisionStatus string
+	decisionError  string
 }
 
 type worker struct {
@@ -117,7 +122,8 @@ func (m *Manager) Status(session store.Session) Status {
 		s := w.states[session.ExternalID]
 		status := Status{Runtime: "UNKNOWN"}
 		if w.connected && s != nil && s.runtime != "UNKNOWN" {
-			status = Status{Runtime: s.runtime, Permissions: len(s.permissions), Forms: len(s.forms), Outcome: s.outcome, Confidence: s.confidence}
+			status = Status{Runtime: s.runtime, Permissions: len(s.permissions), Forms: len(s.forms),
+				Outcome: s.outcome, Confidence: s.confidence, DecisionStatus: s.decisionStatus, DecisionError: s.decisionError}
 		}
 		w.mu.Unlock()
 		return status
@@ -137,7 +143,7 @@ func (m *Manager) Retry(session store.Session) bool {
 			w.mu.Unlock()
 			return false
 		}
-		w.scheduleDecision(state, session.ExternalID)
+		w.scheduleDecision(state, session.ExternalID, true)
 		w.mu.Unlock()
 		return true
 	}
@@ -251,7 +257,7 @@ func (w *worker) reconcile(ctx context.Context) bool {
 			failed = true
 		}
 		if w.scheduler != nil && state.runtime == "IDLE" && len(state.permissions)+len(state.forms) == 0 {
-			w.scheduleDecision(state, id)
+			w.scheduleDecision(state, id, false)
 		}
 	}
 	w.states = next
@@ -305,8 +311,10 @@ func (w *worker) observe(event harness.Observation) {
 				w.scheduler.Invalidate(s.sessionID)
 				s.outcome = ""
 				s.confidence = 0
+				s.decisionStatus = ""
+				s.decisionError = ""
 			} else {
-				w.scheduleDecision(s, event.SessionID)
+				w.scheduleDecision(s, event.SessionID, false)
 			}
 		}
 	}
@@ -316,14 +324,16 @@ func (w *worker) observe(event harness.Observation) {
 	}
 }
 
-func (w *worker) scheduleDecision(s *state, externalID string) {
+func (w *worker) scheduleDecision(s *state, externalID string, immediate bool) {
 	source, ok := w.client.(harness.Turns)
 	db, dbOK := w.db.(decisionStore)
 	if !ok || !dbOK || w.scheduler == nil {
 		return
 	}
 	sessionID := s.sessionID
-	w.scheduler.Schedule(w.ctx, sessionID, func(ctx context.Context) (decision.Input, error) {
+	s.decisionStatus = "PENDING"
+	s.decisionError = ""
+	prepare := func(ctx context.Context) (decision.Input, error) {
 		task, revision, err := db.DecisionTask(ctx, sessionID)
 		if err != nil || task.Lifecycle != "IN_PROGRESS" {
 			if err == nil {
@@ -340,16 +350,26 @@ func (w *worker) scheduleDecision(s *state, externalID string) {
 			inputTurns = append(inputTurns, decision.Turn{ID: turn.ID, UserMessage: turn.UserMessage, AssistantFinal: turn.AssistantFinal})
 		}
 		return decision.Input{Task: decision.Task{Title: task.Title, Description: task.Description}, RecentTurns: inputTurns, TaskRevision: revision}, nil
-	}, func(ctx context.Context, input decision.Input, result decision.Result, evalErr error) {
+	}
+	commit := func(ctx context.Context, input decision.Input, result decision.Result, evalErr error) {
 		if evalErr != nil {
+			w.mu.Lock()
+			if w.states[externalID] == s {
+				s.decisionStatus = "FAILED"
+				s.decisionError = "Could not evaluate recent turns. Check the decision provider and retry."
+			}
+			w.mu.Unlock()
+			w.notify()
 			return
 		}
 		task, revision, err := db.DecisionTask(ctx, sessionID)
 		if err != nil || task.Lifecycle != "IN_PROGRESS" {
+			w.markDecisionFailed(externalID, s, "Task changed before evaluation completed.")
 			return
 		}
 		latestTurns, err := source.RecentTurns(ctx, externalID, 1)
 		if err != nil || len(latestTurns) == 0 || latestTurns[0].ID != input.RecentTurns[0].ID || revision != input.TaskRevision {
+			w.markDecisionFailed(externalID, s, "A newer turn or task change made this result stale.")
 			return
 		}
 		latestID := input.RecentTurns[0].ID
@@ -358,17 +378,49 @@ func (w *worker) scheduleDecision(s *state, externalID string) {
 		if !w.connected || w.states[externalID] != s || s.runtime != "IDLE" || len(s.permissions)+len(s.forms) != 0 {
 			return
 		}
-		saved, err := db.SaveDecision(ctx, sessionID, input.TaskRevision, latestID, result.Outcome, result.Model, result.Confidence)
-		if err != nil || !saved {
+		var saved bool
+		if immediate {
+			saved, err = db.ReplaceDecision(ctx, sessionID, input.TaskRevision, latestID, result.Outcome, result.Model, result.Confidence)
+			if err != nil || !saved {
+				s.decisionStatus = "FAILED"
+				s.decisionError = "Could not replace the previous decision checkpoint."
+				w.notify()
+				return
+			}
+		} else {
+			saved, err = db.SaveDecision(ctx, sessionID, input.TaskRevision, latestID, result.Outcome, result.Model, result.Confidence)
+		}
+		if !immediate && (err != nil || !saved) {
 			checkpoint, loadErr := db.LatestDecision(ctx, sessionID)
 			if loadErr != nil || checkpoint.TurnID != latestID || checkpoint.TaskRevision != input.TaskRevision {
+				s.decisionStatus = "FAILED"
+				s.decisionError = "Could not save the decision checkpoint."
+				w.notify()
 				return
 			}
 			result.Outcome, result.Confidence = checkpoint.Outcome, checkpoint.Confidence
 		}
 		s.outcome, s.confidence = result.Outcome, result.Confidence
+		s.decisionStatus = "READY"
+		s.decisionError = ""
 		w.notify()
-	})
+	}
+	if immediate {
+		w.scheduler.ScheduleNow(w.ctx, sessionID, prepare, commit)
+	} else {
+		w.scheduler.Schedule(w.ctx, sessionID, prepare, commit)
+	}
+}
+
+func (w *worker) markDecisionFailed(externalID string, s *state, message string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.states[externalID] != s {
+		return
+	}
+	s.decisionStatus = "FAILED"
+	s.decisionError = message
+	w.notify()
 }
 
 func (w *worker) persist(ctx context.Context, s *state) error {

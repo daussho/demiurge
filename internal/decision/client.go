@@ -41,16 +41,29 @@ type Result struct {
 }
 
 type Client struct {
-	endpoint string
-	model    string
-	apiKey   string
-	http     *http.Client
+	endpoint              string
+	model                 string
+	apiKey                string
+	http                  *http.Client
+	requireStateTruncated bool
 }
 
 // New allows HTTP only for loopback servers to avoid sending context or
 // credentials over a plaintext network.
 func New(baseURL, model, apiKey string) (*Client, error) {
-	u, err := url.Parse(baseURL)
+	return NewEndpoint(strings.TrimRight(baseURL, "/")+"/api/decide", model, apiKey, true)
+}
+
+// NewOpenRouter creates a client for OpenRouter's typed Decisions API.
+func NewOpenRouter(model, apiKey string) (*Client, error) {
+	if strings.TrimSpace(apiKey) == "" {
+		return nil, errors.New("OpenRouter API key is required")
+	}
+	return NewEndpoint("https://openrouter.ai/api/v1/decisions", model, apiKey, false)
+}
+
+func NewEndpoint(endpoint, model, apiKey string, requireStateTruncated bool) (*Client, error) {
+	u, err := url.Parse(endpoint)
 	if err != nil || u == nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		return nil, errors.New("invalid decision endpoint")
 	}
@@ -63,9 +76,10 @@ func New(baseURL, model, apiKey string) (*Client, error) {
 		return nil, errors.New("decision model is required")
 	}
 	return &Client{
-		endpoint: strings.TrimRight(baseURL, "/") + "/api/decide",
-		model:    model,
-		apiKey:   apiKey,
+		endpoint:              endpoint,
+		model:                 model,
+		apiKey:                apiKey,
+		requireStateTruncated: requireStateTruncated,
 		http: &http.Client{
 			Timeout: 30 * time.Second,
 			CheckRedirect: func(*http.Request, []*http.Request) error {
@@ -116,24 +130,8 @@ func BoundInput(input Input) Input {
 // a strictly validated result. No raw response or request contents are logged.
 func (c *Client) Evaluate(ctx context.Context, input Input) (Result, error) {
 	input = BoundInput(input)
-	if len(input.RecentTurns) == 0 || len(input.RecentTurns) > 3 ||
-		!validText(input.Task.Title, 100) || !validText(input.Task.Description, 100) ||
-		!validText(input.Task.PreviousSummary, 80) {
-		return Result{}, errors.New("decision input is invalid or exceeds size limits")
-	}
-	totalText := utf8.RuneCountInString(input.Task.Title) + utf8.RuneCountInString(input.Task.Description) +
-		utf8.RuneCountInString(input.Task.PreviousSummary)
-	seen := make(map[string]bool, len(input.RecentTurns))
-	for _, turn := range input.RecentTurns {
-		if strings.TrimSpace(turn.ID) == "" || seen[turn.ID] || !validText(turn.ID, 256) ||
-			!validText(turn.UserMessage, 100) || !validText(turn.AssistantFinal, 240) {
-			return Result{}, errors.New("decision input is invalid or exceeds size limits")
-		}
-		seen[turn.ID] = true
-		totalText += utf8.RuneCountInString(turn.UserMessage) + utf8.RuneCountInString(turn.AssistantFinal)
-	}
-	if totalText > 940 {
-		return Result{}, errors.New("decision input exceeds total size limit")
+	if err := validateInput(input); err != nil {
+		return Result{}, err
 	}
 	payload := map[string]any{
 		"model": c.model,
@@ -181,7 +179,8 @@ func (c *Client) Evaluate(ctx context.Context, input Input) (Result, error) {
 		} `json:"answers"`
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20+1))
-	if err != nil || len(raw) > 1<<20 || json.Unmarshal(raw, &envelope) != nil || envelope.StateTruncated == nil || *envelope.StateTruncated || envelope.Model == "" {
+	if err != nil || len(raw) > 1<<20 || json.Unmarshal(raw, &envelope) != nil || envelope.Model == "" ||
+		envelope.StateTruncated != nil && *envelope.StateTruncated || c.requireStateTruncated && envelope.StateTruncated == nil {
 		return Result{}, errors.New("invalid decision response")
 	}
 	answer, ok := envelope.Answers["outcome"]
@@ -194,4 +193,27 @@ func (c *Client) Evaluate(ctx context.Context, input Input) (Result, error) {
 		return Result{}, errors.New("invalid decision outcome")
 	}
 	return Result{Outcome: answer.Choice, Confidence: *answer.Confidence, Model: envelope.Model}, nil
+}
+
+func validateInput(input Input) error {
+	if len(input.RecentTurns) == 0 || len(input.RecentTurns) > 3 ||
+		!validText(input.Task.Title, 100) || !validText(input.Task.Description, 100) ||
+		!validText(input.Task.PreviousSummary, 80) {
+		return errors.New("decision input is invalid or exceeds size limits")
+	}
+	totalText := utf8.RuneCountInString(input.Task.Title) + utf8.RuneCountInString(input.Task.Description) +
+		utf8.RuneCountInString(input.Task.PreviousSummary)
+	seen := make(map[string]bool, len(input.RecentTurns))
+	for _, turn := range input.RecentTurns {
+		if strings.TrimSpace(turn.ID) == "" || seen[turn.ID] || !validText(turn.ID, 256) ||
+			!validText(turn.UserMessage, 100) || !validText(turn.AssistantFinal, 240) {
+			return errors.New("decision input is invalid or exceeds size limits")
+		}
+		seen[turn.ID] = true
+		totalText += utf8.RuneCountInString(turn.UserMessage) + utf8.RuneCountInString(turn.AssistantFinal)
+	}
+	if totalText > 940 {
+		return errors.New("decision input exceeds total size limit")
+	}
+	return nil
 }

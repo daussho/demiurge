@@ -116,7 +116,14 @@ func serve(ctx context.Context) error {
 		if settings.Decision.APIKeyEnv != "" {
 			apiKey = os.Getenv(settings.Decision.APIKeyEnv)
 		}
-		decisionClient, err := decision.New(settings.Decision.BaseURL, settings.Decision.Model, apiKey)
+		decisionClient, err := decision.NewEvaluator(decision.ProviderConfig{
+			Provider:     settings.Decision.Provider,
+			BaseURL:      settings.Decision.BaseURL,
+			Model:        settings.Decision.Model,
+			APIKey:       apiKey,
+			MaxTokens:    settings.Decision.MaxTokens,
+			ThinkingMode: settings.Decision.ThinkingMode,
+		})
 		if err != nil {
 			return err
 		}

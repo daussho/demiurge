@@ -43,6 +43,16 @@ func (s *Store) DecisionTask(ctx context.Context, sessionID int64) (Task, int64,
 // remains active at the same revision. It does not establish turn freshness:
 // callers must independently guard against new work and disconnection.
 func (s *Store) SaveDecision(ctx context.Context, sessionID, revision int64, turnID, outcome, model string, confidence float64) (bool, error) {
+	return s.saveDecision(ctx, sessionID, revision, turnID, outcome, model, confidence, false)
+}
+
+// ReplaceDecision records an explicit user-requested re-evaluation for the
+// same task revision and turn, replacing the prior model result atomically.
+func (s *Store) ReplaceDecision(ctx context.Context, sessionID, revision int64, turnID, outcome, model string, confidence float64) (bool, error) {
+	return s.saveDecision(ctx, sessionID, revision, turnID, outcome, model, confidence, true)
+}
+
+func (s *Store) saveDecision(ctx context.Context, sessionID, revision int64, turnID, outcome, model string, confidence float64, replace bool) (bool, error) {
 	switch outcome {
 	case "NEEDS_INPUT", "RESULT_READY", "NO_ACTION", "UNKNOWN":
 	default:
@@ -68,9 +78,15 @@ func (s *Store) SaveDecision(ctx context.Context, sessionID, revision int64, tur
 	if err != nil {
 		return false, err
 	}
-	result, err := sq.Insert("decision_checkpoints").Columns("session_id", "turn_id", "task_revision", "outcome", "model", "confidence").
-		Values(sessionID, turnID, revision, outcome, model, confidence).Suffix("ON CONFLICT(session_id, turn_id, task_revision) DO NOTHING").
-		RunWith(tx).ExecContext(ctx)
+	query := sq.Insert("decision_checkpoints").Columns("session_id", "turn_id", "task_revision", "outcome", "model", "confidence").
+		Values(sessionID, turnID, revision, outcome, model, confidence)
+	if replace {
+		query = query.Suffix(`ON CONFLICT(session_id, turn_id, task_revision) DO UPDATE SET
+			outcome = excluded.outcome, model = excluded.model, confidence = excluded.confidence`)
+	} else {
+		query = query.Suffix("ON CONFLICT(session_id, turn_id, task_revision) DO NOTHING")
+	}
+	result, err := query.RunWith(tx).ExecContext(ctx)
 	if err != nil {
 		return false, err
 	}

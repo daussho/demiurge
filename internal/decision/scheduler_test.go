@@ -56,3 +56,17 @@ func TestSchedulerRejectsLateResult(t *testing.T) {
 	case <-time.After(50 * time.Millisecond):
 	}
 }
+
+func TestSchedulerNowBypassesDebounce(t *testing.T) {
+	done := make(chan struct{}, 1)
+	s := NewScheduler(time.Second, evaluatorFunc(func(context.Context, Input) (Result, error) {
+		return Result{Outcome: "NO_ACTION"}, nil
+	}))
+	s.ScheduleNow(t.Context(), 1, func(context.Context) (Input, error) { return Input{}, nil },
+		func(context.Context, Input, Result, error) { done <- struct{}{} })
+	select {
+	case <-done:
+	case <-time.After(300 * time.Millisecond):
+		t.Fatal("immediate evaluation waited for debounce")
+	}
+}

@@ -44,7 +44,7 @@ func TestDecisionConfigDefaultsAndValidation(t *testing.T) {
 	dir := t.TempDir()
 	cfg, err := Load(dir)
 	if err != nil || cfg.Decision.Enabled || cfg.Decision.DebounceSeconds != 60 ||
-		cfg.Decision.BaseURL != "http://127.0.0.1:11435" || cfg.Decision.Model != "laya:multilingual" {
+		cfg.Decision.Provider != "ollaya" || cfg.Decision.BaseURL != "http://127.0.0.1:11435" || cfg.Decision.Model != "laya:multilingual" {
 		t.Fatalf("decision defaults = %+v, %v", cfg.Decision, err)
 	}
 	path := filepath.Join(dir, "config.yaml")
@@ -66,5 +66,34 @@ func TestDecisionConfigDefaultsAndValidation(t *testing.T) {
 	cfg, err = Load(dir)
 	if err != nil || !cfg.Decision.Enabled || cfg.Decision.DebounceSeconds != 60 {
 		t.Fatalf("decision config = %+v, %v", cfg.Decision, err)
+	}
+	compatible := "decision:\n  enabled: true\n  provider: openai-compatible\n  base_url: http://127.0.0.1:8081/v1\n  model: local\n  max_tokens: 1024\n  thinking_mode: think\n"
+	if err := os.WriteFile(path, []byte(compatible), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = Load(dir)
+	if err != nil || cfg.Decision.Provider != "openai-compatible" ||
+		cfg.Decision.BaseURL != "http://127.0.0.1:8081/v1" ||
+		cfg.Decision.MaxTokens != 1024 || cfg.Decision.ThinkingMode != "think" {
+		t.Fatalf("OpenAI-compatible config = %+v, %v", cfg.Decision, err)
+	}
+	if err := os.WriteFile(path, []byte(strings.Replace(compatible, "thinking_mode: think", "thinking_mode: maybe", 1)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(dir); err == nil {
+		t.Fatal("invalid thinking mode accepted")
+	}
+	openRouterDecisions := "decision:\n  enabled: true\n  provider: openrouter-decisions\n  model: typesafe/jev-1.16\n"
+	if err := os.WriteFile(path, []byte(openRouterDecisions), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("OPENROUTER_API_KEY", "")
+	if _, err := Load(dir); err == nil {
+		t.Fatal("OpenRouter Decisions config without key accepted")
+	}
+	t.Setenv("OPENROUTER_API_KEY", "test-key")
+	cfg, err = Load(dir)
+	if err != nil || cfg.Decision.APIKeyEnv != "OPENROUTER_API_KEY" {
+		t.Fatalf("OpenRouter Decisions config = %+v, %v", cfg.Decision, err)
 	}
 }

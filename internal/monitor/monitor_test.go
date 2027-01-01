@@ -21,8 +21,9 @@ func (f fakeBindings) SyncAttention(context.Context, int64, []string, []string) 
 
 type decisionBindings struct {
 	fakeBindings
-	task  store.Task
-	saved chan store.DecisionCheckpoint
+	task     store.Task
+	saved    chan store.DecisionCheckpoint
+	replaced chan store.DecisionCheckpoint
 }
 
 func (f *decisionBindings) DecisionTask(context.Context, int64) (store.Task, int64, error) {
@@ -37,6 +38,16 @@ func (f *decisionBindings) SaveDecision(_ context.Context, _ int64, revision int
 	default:
 	}
 	return true, nil
+}
+func (f *decisionBindings) ReplaceDecision(ctx context.Context, sessionID, revision int64, turn, outcome, model string, confidence float64) (bool, error) {
+	if f.replaced != nil {
+		select {
+		case f.replaced <- store.DecisionCheckpoint{TurnID: turn, Outcome: outcome, Model: model, Confidence: confidence}:
+		default:
+		}
+		return true, nil
+	}
+	return f.SaveDecision(ctx, sessionID, revision, turn, outcome, model, confidence)
 }
 func (f *decisionBindings) LatestDecision(context.Context, int64) (store.DecisionCheckpoint, error) {
 	return store.DecisionCheckpoint{}, nil
@@ -213,6 +224,41 @@ func TestIdleSessionSchedulesDecision(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("decision was not saved")
+	}
+}
+
+func TestManualDecisionRetryReplacesCheckpoint(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	db := &decisionBindings{
+		fakeBindings: fakeBindings{sessions: []store.Session{{ID: 1, TaskID: 2, HarnessType: "test", InstanceKey: "server", ExternalID: "ses_one", State: "BOUND"}}},
+		task:         store.Task{ID: 2, Lifecycle: "IN_PROGRESS", Title: "test"},
+		saved:        make(chan store.DecisionCheckpoint, 1),
+		replaced:     make(chan store.DecisionCheckpoint, 1),
+	}
+	client := &decisionMonitor{turn: "turn-1"}
+	evaluator := evaluatorMonitor(func(context.Context, decision.Input) (decision.Result, error) {
+		return decision.Result{Outcome: "NO_ACTION", Model: "local-qwen", Confidence: .9}, nil
+	})
+	w := &worker{kind: "test", instance: "server", client: client, db: db, notify: func() {},
+		refresh: make(chan struct{}, 1), states: map[string]*state{}, scheduler: decision.NewScheduler(time.Second, evaluator)}
+	w.ctx = ctx
+	w.connected = true
+	state := &state{sessionID: 1, runtime: "IDLE", permissions: map[string]bool{}, forms: map[string]bool{}}
+	w.states["ses_one"] = state
+	w.scheduleDecision(state, "ses_one", true)
+	select {
+	case checkpoint := <-db.replaced:
+		if checkpoint.Outcome != "NO_ACTION" || checkpoint.Model != "local-qwen" {
+			t.Fatalf("replacement checkpoint = %+v", checkpoint)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("manual retry did not replace prior checkpoint")
+	}
+	select {
+	case checkpoint := <-db.saved:
+		t.Fatalf("manual retry used idempotent save: %+v", checkpoint)
+	default:
 	}
 }
 
