@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"net"
 	"net/http"
@@ -20,8 +21,11 @@ import (
 	"github.com/daussho/demiurge/internal/httpapi"
 	"github.com/daussho/demiurge/internal/opencode"
 	"github.com/daussho/demiurge/internal/store"
+	"github.com/daussho/demiurge/internal/updater"
 	"github.com/daussho/demiurge/web"
 )
+
+var version = "dev"
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -33,7 +37,7 @@ func main() {
 }
 
 func run(ctx context.Context, args []string) error {
-	const usage = "usage: demiurge serve | ui | sync-skill [--force] | task | workspace | harness"
+	const usage = "usage: demiurge serve | ui | update | version | sync-skill [--force] | task | workspace | harness"
 	if len(args) == 0 {
 		return showHelp(os.Stdout, nil)
 	}
@@ -64,6 +68,24 @@ func run(ctx context.Context, args []string) error {
 			command = "open"
 		}
 		return exec.CommandContext(ctx, command, "http://"+config.Address).Run()
+	case "version":
+		_, err := fmt.Fprintf(os.Stdout, "demiurge %s\n", version)
+		return err
+	case "update":
+		executable, err := os.Executable()
+		if err != nil {
+			return fmt.Errorf("locate installed Demiurge binary: %w", err)
+		}
+		result, err := updater.New().Update(ctx, version, executable)
+		if err != nil {
+			return err
+		}
+		if !result.Updated {
+			_, err = fmt.Fprintf(os.Stdout, "Demiurge %s is already up to date.\n", version)
+			return err
+		}
+		_, err = fmt.Fprintf(os.Stdout, "Updated Demiurge from %s to %s. Restart any running daemon to use the new version.\n", version, result.Version)
+		return err
 	default:
 		return errors.New(usage)
 	}

@@ -1,0 +1,73 @@
+name: CI and release
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Test and build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: oven-sh/setup-bun@v2
+      - name: Run race tests
+        run: go test -race ./...
+      - name: Check Go coverage
+        run: make coverage
+      - name: Vet Go packages
+        run: go vet ./...
+      - name: Lint Go packages
+        uses: golangci/golangci-lint-action@v7
+        with:
+          version: v2.16.0
+      - name: Build app
+        run: make build
+
+  release:
+    name: Tag and publish release
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'daussho/demiurge'
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: oven-sh/setup-bun@v2
+      - name: Build embedded web UI
+        run: make web
+      - name: Create date-based tag
+        id: tag
+        shell: bash
+        run: |
+          day="$(date -u +%Y%m%d)"
+          prefix="v${day}.0."
+          last="$(git tag --list "${prefix}*" | sed "s/^${prefix}//" | grep -E '^[0-9]+$' | sort -n | tail -n 1 || true)"
+          sequence=$(( ${last:-0} + 1 ))
+          tag="${prefix}${sequence}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag "$tag" "$GITHUB_SHA"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Created release tag $tag"
+      - uses: goreleaser/goreleaser-action@v6
+        with:
+          version: "~> v2"
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
