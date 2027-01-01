@@ -1,0 +1,39 @@
+version: 2
+
+project_name: demiurge
+
+builds:
+  - id: demiurge
+    main: ./cmd/demiurge
+    binary: demiurge
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      - -s -w -X main.version={{ .Version }}
+
+archives:
+  - id: demiurge
+    formats:
+      - tar.gz
+    name_template: "demiurge_{{ .Os }}_{{ .Arch }}"
+    files:
+      - README.md
+      - LICENSE
+
+checksum:
+  name_template: checksums.txt
+
+release:
+  github:
+    owner: daussho
+    name: demiurge
+  draft: false
+  prerelease: false
+  extra_files:
+    - glob: install.sh

@@ -38,6 +38,32 @@ decision evaluation are advisory; users remain responsible for task lifecycle.
 
 ## Quick start
 
+Install the latest published release on Linux or macOS (`amd64`/`arm64`):
+
+```sh
+curl -fsSL https://github.com/daussho/demiurge/releases/latest/download/install.sh | sh
+```
+
+The installer puts `demiurge` in `~/.local/bin` by default. Set
+`DEMIURGE_INSTALL_DIR` to choose another directory. Ensure the install
+directory is on `PATH`, then start the daemon with `demiurge serve`. Releases
+are created automatically after a successful CI run on `main`.
+Release tags use `vYYYYMMDD.0.N` (for example, `v20270101.0.1`); the final
+number increments for each release on the same UTC date.
+
+To update an installed release later:
+
+```sh
+demiurge update
+```
+
+The updater verifies the release archive against its SHA-256 checksum and
+replaces the installed executable. Restart any running daemon to use the new
+version. Source builds report `dev`; use this command with a release-installed
+binary.
+
+### Build from source
+
 ```sh
 git clone https://github.com/daussho/demiurge.git
 cd demiurge

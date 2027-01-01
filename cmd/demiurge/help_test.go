@@ -11,7 +11,7 @@ func TestHelpDocumentsCommands(t *testing.T) {
 	if err := showHelp(&out, nil); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"sync-skill", "workspace list", "harness list", "task list", "task get", "task create", "task update", "task bind-session", "--session-id", "lifecycle"} {
+	for _, want := range []string{"sync-skill", "version", "update", "workspace list", "harness list", "task list", "task get", "task create", "task update", "task bind-session", "--session-id", "lifecycle"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("help missing %q", want)
 		}

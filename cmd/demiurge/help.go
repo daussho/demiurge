@@ -14,6 +14,8 @@ Daemon and skill:
   serve                         Run the daemon in the foreground on 127.0.0.1:7890.
                                 Stop it with Ctrl+C.
   ui                            Open the web UI (the daemon must be running).
+  version                       Print the installed version.
+  update                        Verify and install the latest GitHub release.
   sync-skill [--force]          Install the embedded OpenCode skill globally.
 
 Agent commands (require a running daemon; output is JSON):
@@ -57,7 +59,8 @@ OpenCode project skills with the same ID take precedence over the global skill.
 `
 
 func showHelp(out io.Writer, args []string) error {
-	if len(args) > 0 && args[0] != "task" && args[0] != "workspace" && args[0] != "harness" && args[0] != "serve" && args[0] != "ui" && args[0] != "sync-skill" {
+	if len(args) > 0 && args[0] != "task" && args[0] != "workspace" && args[0] != "harness" &&
+		args[0] != "serve" && args[0] != "ui" && args[0] != "version" && args[0] != "update" && args[0] != "sync-skill" {
 		return fmt.Errorf("unknown help topic: %s", strings.Join(args, " "))
 	}
 	_, err := io.WriteString(out, helpText)
