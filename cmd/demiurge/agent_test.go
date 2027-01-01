@@ -17,7 +17,7 @@ func TestAgentCLI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	_, err = db.CreateWorkspace(t.Context(), store.Workspace{Name: "test", RootDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)

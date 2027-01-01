@@ -48,7 +48,9 @@ func TestRealServerAutoSpawn(t *testing.T) {
 		t.Fatal(err)
 	}
 	address := "http://" + listener.Addr().String()
-	listener.Close()
+	if err := listener.Close(); err != nil {
+		t.Fatal(err)
+	}
 	client, owned, err := ConnectOrStart(t.Context(), address, "", true)
 	if err != nil {
 		t.Fatal(err)
@@ -105,7 +107,9 @@ func TestRealServerAutoSpawn(t *testing.T) {
 		t.Fatal("form event was not delivered")
 	}
 	cancelStream()
-	<-done
+	if err := <-done; err == nil {
+		t.Fatal("cancelled event stream returned no error")
+	}
 	viewerURL, err := client.ViewerURL(t.Context(), session.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -137,7 +141,9 @@ func TestConnectOrStartOccupiedPortAndDisabled(t *testing.T) {
 		t.Fatal(err)
 	}
 	address := "http://" + listener.Addr().String()
-	listener.Close()
+	if err := listener.Close(); err != nil {
+		t.Fatal(err)
+	}
 	client, owned, err := ConnectOrStart(context.Background(), address, "", false)
 	if err != nil || client == nil || owned != nil {
 		t.Fatalf("disabled spawn: %v", err)

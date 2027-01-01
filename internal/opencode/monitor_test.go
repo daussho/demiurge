@@ -14,13 +14,13 @@ func TestMonitorSnapshot(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/session/ses_one":
-			fmt.Fprint(w, `{"data":{"id":"ses_one","location":{"directory":"/work"}}}`)
+			_, _ = fmt.Fprint(w, `{"data":{"id":"ses_one","location":{"directory":"/work"}}}`)
 		case "/api/session/active":
-			fmt.Fprint(w, `{"data":{"ses_one":{"type":"running"}}}`)
+			_, _ = fmt.Fprint(w, `{"data":{"ses_one":{"type":"running"}}}`)
 		case "/api/session/ses_one/permission":
-			fmt.Fprint(w, `{"data":[{"id":"per_1","sessionID":"ses_one"}]}`)
+			_, _ = fmt.Fprint(w, `{"data":[{"id":"per_1","sessionID":"ses_one"}]}`)
 		case "/api/session/ses_one/form":
-			fmt.Fprint(w, `{"data":[{"id":"form_1","sessionID":"ses_one"}]}`)
+			_, _ = fmt.Fprint(w, `{"data":[{"id":"form_1","sessionID":"ses_one"}]}`)
 		default:
 			http.NotFound(w, r)
 		}
@@ -40,13 +40,13 @@ func TestMonitorSnapshot(t *testing.T) {
 func TestMonitorEvents(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, "data: {\"type\":\"session.status\",\"data\":{\"sessionID\":\"ses_one\",\"status\":{\"type\":\"busy\"}}}\n\n")
-		fmt.Fprint(w, "data: {\"type\":\"permission.asked\",\"data\":{\"sessionID\":\"ses_one\",\"id\":\"per_1\"}}\n\n")
-		fmt.Fprint(w, "data: {\"type\":\"permission.replied\",\"data\":{\"sessionID\":\"ses_one\",\"requestID\":\"per_1\"}}\n\n")
-		fmt.Fprint(w, "data: {\"type\":\"form.created\",\"data\":{\"form\":{\"sessionID\":\"ses_one\",\"id\":\"form_1\"}}}\n\n")
-		fmt.Fprint(w, "data: {\"type\":\"form.cancelled\",\"data\":{\"sessionID\":\"ses_one\",\"id\":\"form_1\"}}\n\n")
-		fmt.Fprint(w, "data: {\"type\":\"session.status\",\"data\":{\"sessionID\":\"ses_one\",\"status\":{\"type\":\"idle\"}}}\n\n")
-		fmt.Fprint(w, "data: {\"type\":\"unknown\"}\n\n")
+		_, _ = fmt.Fprint(w, "data: {\"type\":\"session.status\",\"data\":{\"sessionID\":\"ses_one\",\"status\":{\"type\":\"busy\"}}}\n\n")
+		_, _ = fmt.Fprint(w, "data: {\"type\":\"permission.asked\",\"data\":{\"sessionID\":\"ses_one\",\"id\":\"per_1\"}}\n\n")
+		_, _ = fmt.Fprint(w, "data: {\"type\":\"permission.replied\",\"data\":{\"sessionID\":\"ses_one\",\"requestID\":\"per_1\"}}\n\n")
+		_, _ = fmt.Fprint(w, "data: {\"type\":\"form.created\",\"data\":{\"form\":{\"sessionID\":\"ses_one\",\"id\":\"form_1\"}}}\n\n")
+		_, _ = fmt.Fprint(w, "data: {\"type\":\"form.cancelled\",\"data\":{\"sessionID\":\"ses_one\",\"id\":\"form_1\"}}\n\n")
+		_, _ = fmt.Fprint(w, "data: {\"type\":\"session.status\",\"data\":{\"sessionID\":\"ses_one\",\"status\":{\"type\":\"idle\"}}}\n\n")
+		_, _ = fmt.Fprint(w, "data: {\"type\":\"unknown\"}\n\n")
 	}))
 	defer server.Close()
 	client, err := New(server.URL, "")

@@ -86,7 +86,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	db.SetMaxOpenConns(1)
 	migrationFiles, err := fs.Sub(migrations, "migrations")
 	if err != nil {
-		db.Close()
+		_ = db.Close()
 		return nil, err
 	}
 	provider, err := goose.NewProvider(goose.DialectSQLite3, db, migrationFiles)
@@ -101,7 +101,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		_, err = provider.Up(ctx)
 	}
 	if err != nil {
-		db.Close()
+		_ = db.Close()
 		return nil, err
 	}
 	return &Store{db: db}, nil
@@ -120,7 +120,7 @@ func backup(ctx context.Context, db *sql.DB, path string) error {
 	if err != nil {
 		return err
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	return conn.Raw(func(raw any) error {
 		source, ok := raw.(interface {
 			NewBackup(string) (*sqlite.Backup, error)
@@ -163,7 +163,7 @@ func list[T any](ctx context.Context, db *sql.DB, query sq.SelectBuilder, scan f
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	values := make([]T, 0)
 	for rows.Next() {
 		value, err := scan(rows)
@@ -308,7 +308,7 @@ func (s *Store) CreateTask(ctx context.Context, t Task) (Task, error) {
 	if err != nil {
 		return t, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	t, err = scanTask(sq.Insert("tasks").Columns("workspace_id", "project_id", "title", "description").
 		Values(t.WorkspaceID, t.ProjectID, t.Title, t.Description).Suffix("RETURNING " + taskColumns).
 		RunWith(tx).QueryRowContext(ctx))
@@ -338,7 +338,7 @@ func (s *Store) UpdateTask(ctx context.Context, id int64, patch TaskPatch) (Task
 	if err != nil {
 		return Task{}, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	t, err := taskByID(ctx, tx, id)
 	if err != nil {
 		return t, err

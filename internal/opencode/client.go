@@ -114,7 +114,7 @@ func (c *Client) call(ctx context.Context, method, path string, payload, result 
 	if err != nil {
 		return fmt.Errorf("%w: request failed", ErrUnavailable)
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode == http.StatusNotFound {
 		return ErrNotFound
 	}

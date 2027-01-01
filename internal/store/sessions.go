@@ -51,7 +51,7 @@ func (s *Store) ReserveSession(ctx context.Context, taskID int64, kind, key, ext
 	if err != nil {
 		return Session{}, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	if _, err := taskByID(ctx, tx, taskID); err != nil {
 		return Session{}, err
 	}
@@ -97,7 +97,7 @@ func (s *Store) ConfirmSession(ctx context.Context, session Session, start bool)
 	if err != nil {
 		return Session{}, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	current, err := scanSession(sq.Select(sessionColumns).From("sessions").Where(sq.Eq{"id": session.ID}).RunWith(tx).QueryRowContext(ctx))
 	if err != nil {
 		return Session{}, err

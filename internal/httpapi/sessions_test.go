@@ -26,7 +26,7 @@ func TestMultipleHarnessesAndImmutableIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	ws, err := db.CreateWorkspace(t.Context(), store.Workspace{Name: "work", RootDir: root})
 	if err != nil {
 		t.Fatal(err)
@@ -123,7 +123,7 @@ func TestSessionStartRetryAndBinding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	workspace, err := db.CreateWorkspace(ctx, store.Workspace{Name: "work", RootDir: root})
 	if err != nil {
 		t.Fatal(err)

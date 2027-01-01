@@ -17,7 +17,11 @@ func TestAgentScopeAndActivity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 	workspace, err := db.CreateWorkspace(ctx, store.Workspace{Name: "work", RootDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)

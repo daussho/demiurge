@@ -18,7 +18,7 @@ func TestTaskPersistenceAndHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer s.Close()
+	defer func() { _ = s.Close() }()
 	work, err := s.CreateWorkspace(ctx, Workspace{Name: " Work ", RootDir: root})
 	if err != nil || work.Name != "Work" {
 		t.Fatalf("workspace = %+v, %v", work, err)
@@ -69,7 +69,7 @@ func TestTaskPersistenceAndHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer reopened.Close()
+	defer func() { _ = reopened.Close() }()
 	tasks, err := reopened.Tasks(ctx, work.ID, 0)
 	if err != nil || len(tasks) != 2 || tasks[0].Title != "B" || tasks[1].Title != "A" || tasks[1].Lifecycle != active {
 		t.Fatalf("tasks after restart = %+v, %v", tasks, err)
@@ -103,7 +103,7 @@ func TestBackupBeforeSessionMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer upgraded.Close()
+	defer func() { _ = upgraded.Close() }()
 	backups, err := filepath.Glob(path + ".before-migration-*")
 	if err != nil || len(backups) != 1 {
 		t.Fatalf("backups = %v, %v", backups, err)
@@ -112,7 +112,7 @@ func TestBackupBeforeSessionMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer snapshot.Close()
+	defer func() { _ = snapshot.Close() }()
 	var name string
 	if err := snapshot.QueryRowContext(ctx, "SELECT name FROM workspaces").Scan(&name); err != nil || name != "Before migration" {
 		t.Fatalf("backup data = %q, %v", name, err)
@@ -151,7 +151,7 @@ func TestExistingSessionMigratesToOpenCode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer upgraded.Close()
+	defer func() { _ = upgraded.Close() }()
 	sessions, err := upgraded.Sessions(ctx, 1)
 	if err != nil || len(sessions) != 1 || sessions[0].HarnessType != "opencode" || sessions[0].ExternalID != "ses_existing" {
 		t.Fatalf("migrated sessions = %+v, %v", sessions, err)

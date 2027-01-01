@@ -32,7 +32,7 @@ func main() {
 }
 
 func run(ctx context.Context, args []string) error {
-	const usage = "Usage: demiurge serve | ui | sync-skill [--force] | task | workspace | harness"
+	const usage = "usage: demiurge serve | ui | sync-skill [--force] | task | workspace | harness"
 	if len(args) == 0 {
 		return showHelp(os.Stdout, nil)
 	}
@@ -80,7 +80,7 @@ func serve(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	defer listener.Close()
+	defer func() { _ = listener.Close() }()
 	settings, err := config.Load(dir)
 	if err != nil {
 		return err
@@ -93,7 +93,7 @@ func serve(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	var code harness.Sessions
 	instanceKey := settings.OpenCode.URL
 	var owned *opencode.OwnedServer

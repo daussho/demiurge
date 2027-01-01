@@ -121,7 +121,7 @@ func runAgentCLI(ctx context.Context, args []string, base, token string, out io.
 	if err != nil {
 		return fmt.Errorf("daemon request failed: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
 		return err

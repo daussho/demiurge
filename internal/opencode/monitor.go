@@ -76,7 +76,7 @@ func (c *Client) Stream(ctx context.Context, connected func() error, observe fun
 	if err != nil {
 		return fmt.Errorf("%w: event connection failed", ErrUnavailable)
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode != http.StatusOK || !strings.HasPrefix(response.Header.Get("Content-Type"), "text/event-stream") {
 		return fmt.Errorf("%w: invalid event response", ErrUnavailable)
 	}

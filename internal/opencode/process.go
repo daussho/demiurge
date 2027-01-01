@@ -18,7 +18,7 @@ import (
 // OwnedServer represents a child started by this process, never an external server.
 type OwnedServer struct {
 	cmd  *exec.Cmd
-	done chan error
+	done chan struct{}
 	once sync.Once
 }
 
@@ -55,7 +55,7 @@ func ConnectOrStart(ctx context.Context, address, password string, spawn bool) (
 	u, _ := url.Parse(address)
 	conn, err := net.DialTimeout("tcp", u.Host, time.Second)
 	if err == nil {
-		conn.Close()
+		_ = conn.Close()
 		return nil, nil, errors.New("OpenCode port is occupied but the server could not be authenticated or verified")
 	}
 	var opErr *net.OpError
@@ -72,7 +72,7 @@ func ConnectOrStart(ctx context.Context, address, password string, spawn bool) (
 	if err := cmd.Start(); err != nil {
 		return nil, nil, fmt.Errorf("cannot start OpenCode: %w", err)
 	}
-	owned := &OwnedServer{cmd: cmd, done: make(chan error, 1)}
+	owned := &OwnedServer{cmd: cmd, done: make(chan struct{})}
 	lines := make(chan string, 1)
 	go func() {
 		scanner := bufio.NewScanner(out)
@@ -85,7 +85,10 @@ func ConnectOrStart(ctx context.Context, address, password string, spawn bool) (
 			}
 		}
 	}()
-	go func() { owned.done <- cmd.Wait() }()
+	go func() {
+		_ = cmd.Wait()
+		close(owned.done)
+	}()
 	var secret string
 	select {
 	case secret = <-lines:

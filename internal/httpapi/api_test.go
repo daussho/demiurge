@@ -40,7 +40,7 @@ func TestMonitoringFollowsOptionsContext(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	client := &lifecycleHarness{fakeHarness: &fakeHarness{}, started: make(chan struct{}), stopped: make(chan struct{})}
@@ -65,7 +65,7 @@ func TestBoardAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	handler := New(Options{Store: db, Authority: "localhost:7890", SPA: http.NotFoundHandler()})
 	server := httptest.NewServer(handler)
 	defer server.Close()
@@ -86,20 +86,20 @@ func TestBoardAPI(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { response.Body.Close() })
+		t.Cleanup(func() { _ = response.Body.Close() })
 		return response
 	}
 	check := func(method, path, body string, status int) {
 		t.Helper()
 		response := send(method, path, body, "")
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 		if response.StatusCode != status {
 			t.Fatalf("%s %s status = %d, want %d", method, path, response.StatusCode, status)
 		}
 	}
 	const api = "/api/v1"
 	response := send("GET", api+"/board/events", "", "")
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	events := bufio.NewReader(response.Body)
 	if line, err := events.ReadString('\n'); err != nil || line != "event: ready\n" {
 		t.Fatalf("first SSE line %q: %v", line, err)
