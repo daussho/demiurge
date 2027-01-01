@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { apiPrefix, request } from './api';
+import { Badge, Button, Dialog, Field, TaskCard } from './components/ui';
 import './theme.css';
 import './style.css';
 
@@ -16,6 +17,7 @@ type Workspace = { id: number; name: string; root_dir: string };
 type Project = { id: number; workspace_id: number; name: string };
 type Task = { id: number; workspace_id: number; project_id: number | null; title: string; description: string; lifecycle: Lifecycle };
 type Activity = { id: number; kind: string; created_at: string; actor: string };
+type Session = { id: number; external_id: string; instance_key: string; working_directory: string; state: 'PENDING' | 'BOUND' };
 type Editor = 'workspace' | 'project' | 'task';
 
 const transitions: Record<Lifecycle, Lifecycle[]> = {
@@ -31,6 +33,8 @@ function App() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [activities, setActivities] = useState<Activity[]>([]);
+  const [sessions, setSessions] = useState<Session[]>([]);
+  const [sessionID, setSessionID] = useState('');
   const [workspaceID, setWorkspaceID] = useState(0);
   const [projectID, setProjectID] = useState(0);
   const [taskID, setTaskID] = useState(0);
@@ -70,9 +74,13 @@ function App() {
   useEffect(() => {
     const controller = new AbortController();
     setActivities([]);
+    setSessions([]);
     if (task?.id) {
       request<Activity[]>(`/tasks/${task.id}/activities`, 'GET', undefined, controller.signal)
         .then(setActivities)
+        .catch(err => { if (!controller.signal.aborted) setError(err.message); });
+      request<Session[]>(`/tasks/${task.id}/sessions`, 'GET', undefined, controller.signal)
+        .then(setSessions)
         .catch(err => { if (!controller.signal.aborted) setError(err.message); });
     }
     return () => controller.abort();
@@ -82,6 +90,20 @@ function App() {
     setWorkspaceID(id);
     setProjectID(0);
     setTaskID(0);
+  }
+
+  async function sessionAction(path: string, data?: unknown) {
+    setError('');
+    setBusy(true);
+    try {
+      await request(path, 'POST', data);
+      setSessionID('');
+      setRevision(value => value + 1);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
   }
 
   function openEditor(kind: Editor) {
@@ -144,16 +166,16 @@ function App() {
   return <>
     <header className="topbar">
       <strong><span className="mark" aria-hidden="true">D</span> Demiurge</strong>
-      <button className="primary" onClick={() => openEditor('task')} disabled={!workspaces.length}>+ Quick Capture</button>
+      <Button variant="primary" onClick={() => openEditor('task')} disabled={!workspaces.length}>+ Quick Capture</Button>
     </header>
     {error && <p className="error" role="alert">{error}</p>}
     <div className="layout">
       <nav aria-label="Workspaces">
-        <button className={!workspaceID ? 'selected' : ''} onClick={() => pickWorkspace(0)}>Home / Attention</button>
+        <Button className={!workspaceID ? 'selected' : ''} onClick={() => pickWorkspace(0)}>Home / Attention</Button>
         <p className="eyebrow">Workspaces</p>
-        {workspaces.map(item => <button key={item.id} className={item.id === workspaceID ? 'selected' : ''}
-          onClick={() => pickWorkspace(item.id)}>{item.name}</button>)}
-        <button onClick={() => openEditor('workspace')}>+ New workspace</button>
+        {workspaces.map(item => <Button key={item.id} className={item.id === workspaceID ? 'selected' : ''}
+          onClick={() => pickWorkspace(item.id)}>{item.name}</Button>)}
+        <Button onClick={() => openEditor('workspace')}>+ New workspace</Button>
       </nav>
       <main>
         <header className="board-heading">
@@ -167,75 +189,91 @@ function App() {
               <option value={0}>All projects</option>
               {workspaceProjects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
             </select>
-            <button onClick={() => openEditor('project')}>+ Project</button>
+            <Button onClick={() => openEditor('project')}>+ Project</Button>
           </div>}
         </header>
         {!workspaces.length ? <div className="empty">
           <h2>Create your first workspace</h2>
           <p className="muted">Choose a local root directory to organize tasks.</p>
-          <button className="primary" onClick={() => openEditor('workspace')}>+ New workspace</button>
+          <Button variant="primary" onClick={() => openEditor('workspace')}>+ New workspace</Button>
         </div> : <div className="columns">
           {(workspace ? Object.keys(labels) as Lifecycle[] : ['IN_PROGRESS'] as const).map(status => {
             const cards = visible.filter(item => item.lifecycle === status);
             return <section key={status} className="column" aria-label={labels[status]}>
-              <h2><span className={`badge ${status}`}>{labels[status]}</span> <span className="muted">{cards.length}</span></h2>
-              {cards.map(item => <button key={item.id} type="button" className="card" aria-pressed={item.id === taskID} onClick={() => setTaskID(item.id)}>
-                <span className="muted">#{item.id}{!workspace && ` · ${workspaces.find(w => w.id === item.workspace_id)?.name ?? ''}`}</span>
-                <strong>{item.title}</strong>
-                <span className="badge">No session</span>
-              </button>)}
+              <h2><Badge tone={status}>{labels[status]}</Badge> <span className="muted">{cards.length}</span></h2>
+              {cards.map(item => <TaskCard key={item.id} selected={item.id === taskID} onSelect={() => setTaskID(item.id)}
+                meta={`#${item.id}${!workspace ? ` · ${workspaces.find(w => w.id === item.workspace_id)?.name ?? ''}` : ''}`}
+                title={item.title}><Badge>Session status not monitored</Badge></TaskCard>)}
               {!cards.length && <p className="muted">No tasks</p>}
             </section>;
           })}
         </div>}
       </main>
       {task && <aside aria-label="Task details">
-        <div className="detail-heading"><p className="eyebrow">Task #{task.id}</p><button aria-label="Close task details" onClick={() => setTaskID(0)}>×</button></div>
+        <div className="detail-heading"><p className="eyebrow">Task #{task.id}</p><Button aria-label="Close task details" onClick={() => setTaskID(0)}>×</Button></div>
         <h2>{task.title}</h2>
         <form key={`${task.id}:${task.title}:${task.description}:${task.project_id}`} onSubmit={event => {
           event.preventDefault();
           const data = new FormData(event.currentTarget);
           void update(task.id, { title: String(data.get('title')), description: String(data.get('description')), project_id: Number(data.get('project_id')) || null });
         }}>
-          <label>Title<input name="title" defaultValue={task.title} required /></label>
-          <label>Description<textarea name="description" defaultValue={task.description} /></label>
-          <label>Project<select name="project_id" defaultValue={task.project_id ?? 0}>
+          <Field label="Title"><input name="title" defaultValue={task.title} required /></Field>
+          <Field label="Description"><textarea name="description" defaultValue={task.description} /></Field>
+          <Field label="Project"><select name="project_id" defaultValue={task.project_id ?? 0}>
             <option value={0}>No project</option>
             {projects.filter(item => item.workspace_id === task.workspace_id).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-          </select></label>
-          <button className="primary" disabled={busy}>Save details</button>
+          </select></Field>
+          <Button type="submit" variant="primary" disabled={busy}>Save details</Button>
         </form>
-        <label>Lifecycle<select value={task.lifecycle} onChange={e => void update(task.id, { lifecycle: e.target.value as Lifecycle })} disabled={busy}>
+        <Field label="Lifecycle"><select value={task.lifecycle} onChange={e => void update(task.id, { lifecycle: e.target.value as Lifecycle })} disabled={busy}>
           <option value={task.lifecycle}>{labels[task.lifecycle]}</option>
           {transitions[task.lifecycle].map(value => <option key={value} value={value}>{labels[value]}</option>)}
-        </select></label>
+        </select></Field>
+        <div className="activity">
+          <p className="eyebrow">OpenCode sessions</p>
+          {sessions.length === 0 && <p className="muted">No linked session.</p>}
+          {sessions.map(session => <div key={session.id}>
+            <p><strong>{session.external_id}</strong> · {session.state === 'BOUND' ? 'Runtime unknown' : 'Creation pending'}</p>
+            <p className="muted">{session.working_directory}</p>
+            {session.state === 'BOUND' && <p className="muted">Open in terminal: <code>opencode --server {session.instance_key} --session {session.external_id}</code> (OpenCode authentication may be required).</p>}
+          </div>)}
+          {(task.lifecycle === 'TODO' || task.lifecycle === 'IN_PROGRESS') && sessions.length <= 1 &&
+            <Button variant="primary" disabled={busy} onClick={() => void sessionAction(`/tasks/${task.id}/start`)}>
+              {sessions.length === 0 ? 'Start task' : sessions[0].state === 'PENDING' ? 'Retry session creation' : 'Resume task'}
+            </Button>}
+          {sessions.length > 1 && <p className="muted">Choose a session above to open in OpenCode.</p>}
+          <form onSubmit={event => { event.preventDefault(); void sessionAction(`/tasks/${task.id}/sessions`, { session_id: sessionID }); }}>
+            <Field label="Bind existing session ID"><input value={sessionID} onChange={event => setSessionID(event.target.value)} placeholder="ses_..." required /></Field>
+            <Button type="submit" disabled={busy}>Bind session</Button>
+          </form>
+        </div>
         <div className="activity"><p className="eyebrow">Activity</p>
           {activities.map(item => <p key={item.id}>{item.kind.replaceAll('_', ' ')} · {item.actor} <small>{new Date(item.created_at).toLocaleString()}</small></p>)}
         </div>
       </aside>}
     </div>
-    <dialog ref={dialog} aria-labelledby="editor-title" onCancel={event => { if (busy) event.preventDefault(); }}>
+    <Dialog ref={dialog} aria-labelledby="editor-title" onCancel={event => { if (busy) event.preventDefault(); }}>
       <form key={editor} onSubmit={create}>
         <h2 id="editor-title">{editor === 'task' ? 'Quick Capture' : `New ${editor}`}</h2>
         {dialogError && <p className="error" role="alert">{dialogError}</p>}
         {editor === 'workspace' && <>
-          <label>Name<input name="name" required /></label>
-          <label>Root directory<input name="root_dir" placeholder="/absolute/path" required /></label>
+          <Field label="Name"><input name="name" required /></Field>
+          <Field label="Root directory"><input name="root_dir" placeholder="/absolute/path" required /></Field>
         </>}
         {editor === 'project' && <>
-          <label>Name<input name="name" required /></label>
-          <label>Description<textarea name="description" /></label>
+          <Field label="Name"><input name="name" required /></Field>
+          <Field label="Description"><textarea name="description" /></Field>
         </>}
         {editor === 'task' && <>
-          <label>Title<input name="title" required /></label>
-          <label>Workspace<select name="workspace_id" defaultValue={workspaceID || workspaces[0]?.id} required>
+          <Field label="Title"><input name="title" required /></Field>
+          <Field label="Workspace"><select name="workspace_id" defaultValue={workspaceID || workspaces[0]?.id} required>
             {workspaces.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-          </select></label>
+          </select></Field>
         </>}
-        <div className="filters"><button type="button" onClick={() => dialog.current?.close()} disabled={busy}>Cancel</button>
-          <button className="primary" disabled={busy}>{editor === 'task' ? 'Save to Todo' : 'Create'}</button></div>
+        <div className="filters"><Button onClick={() => dialog.current?.close()} disabled={busy}>Cancel</Button>
+          <Button type="submit" variant="primary" disabled={busy}>{editor === 'task' ? 'Save to Todo' : 'Create'}</Button></div>
       </form>
-    </dialog>
+    </Dialog>
   </>;
 }
 

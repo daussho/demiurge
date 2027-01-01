@@ -2,9 +2,11 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -71,5 +73,48 @@ func TestTaskPersistenceAndHistory(t *testing.T) {
 	tasks, err := reopened.Tasks(ctx, work.ID, 0)
 	if err != nil || len(tasks) != 2 || tasks[0].Title != "B" || tasks[1].Title != "A" || tasks[1].Lifecycle != active {
 		t.Fatalf("tasks after restart = %+v, %v", tasks, err)
+	}
+}
+
+func TestBackupBeforeSessionMigration(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "upgrade.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	script, err := migrations.ReadFile("migrations/00001_board.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	up := strings.Split(string(script), "-- +goose Down")[0]
+	if _, err = db.ExecContext(ctx, up); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.ExecContext(ctx, `CREATE TABLE goose_db_version (id INTEGER PRIMARY KEY, version_id INTEGER NOT NULL, is_applied INTEGER NOT NULL, tstamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
+		INSERT INTO goose_db_version(version_id,is_applied) VALUES (0,1), (1,1);
+		INSERT INTO workspaces(name,root_dir) VALUES ('Before migration','/example');`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	upgraded, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer upgraded.Close()
+	backups, err := filepath.Glob(path + ".before-migration-*")
+	if err != nil || len(backups) != 1 {
+		t.Fatalf("backups = %v, %v", backups, err)
+	}
+	snapshot, err := sql.Open("sqlite", backups[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer snapshot.Close()
+	var name string
+	if err := snapshot.QueryRowContext(ctx, "SELECT name FROM workspaces").Scan(&name); err != nil || name != "Before migration" {
+		t.Fatalf("backup data = %q, %v", name, err)
 	}
 }

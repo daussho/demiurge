@@ -23,6 +23,7 @@ internal/
   store/
     migrations/               # embedded Goose SQL migrations
   httpapi/                    # REST, UI SSE and embedded SPA serving
+  harness/                    # minimal execution-session behavior contract
   opencode/                   # OpenCode HTTP and event contracts
   monitor/                    # SSE reconciliation, session runtime and debounce
   decision/                   # direct model client and response validation
@@ -55,7 +56,9 @@ Use SQLite foreign keys, a busy timeout, short transactions, and safe SQLite bac
 
 - `demiurge serve` runs the daemon independently of the browser; `demiurge ui` opens its UI. The daemon binds to loopback by default. Validate Host and Origin, protect mutations against CSRF, and restrict agent CLI access with scoped credentials.
 - The UI and CLI use the same task service through HTTP. Only user actions change task lifecycle. The board derives Needs Action and Needs Review from session state for active tasks.
+- Keep harness-specific API details in adapters. The task-facing session workflow depends on a small `harness.Sessions` interface; OpenCode is the first adapter. Extend the interface only when an actual behavior needs it, and do not assume all harnesses expose identical monitoring events.
 - Target OpenCode **v2.6.7** for the initial compatibility check. Validate authenticated access, multi-root routing, external viewer links and explicit session identity in the PoC. Start with an external viewer and require explicit binding for existing sessions.
+- Current session integration connects to a separately started loopback OpenCode server using `DEMI_OPENCODE_URL` (for example `http://127.0.0.1:4096`) and `DEMI_OPENCODE_PASSWORD`. Restart the Demiurge daemon after changing these environment variables. The task UI displays a terminal attach command; OpenCode's own authentication applies. Session monitoring and automatic server startup are not implemented.
 - Maintain one global upstream SSE connection per configured OpenCode server. Reconcile at startup and reconnect; no periodic polling. Deliver board updates to browsers on a separate UI SSE endpoint.
 - The decision client calls an OpenAI-compatible endpoint directly, with no tools. Disable it by default and use a configurable **60-second** debounce when enabled. Explicit attention signals bypass inference. New work, disconnects and lifecycle changes invalidate stale evaluations.
 

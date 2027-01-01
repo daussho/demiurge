@@ -12,18 +12,26 @@ import (
 	"sync"
 	"time"
 
+	"github.com/daussho/demiurge/internal/harness"
 	"github.com/daussho/demiurge/internal/store"
 	"github.com/go-chi/chi/v5"
 )
 
 type api struct {
-	store *store.Store
-	mu    sync.Mutex
-	feeds map[chan struct{}]struct{}
+	store       *store.Store
+	mu          sync.Mutex
+	feeds       map[chan struct{}]struct{}
+	sessionMu   sync.Mutex
+	code        harness.Sessions
+	instanceKey string
 }
 
 func New(db *store.Store, authority string, spa http.Handler) http.Handler {
-	a := &api{store: db, feeds: make(map[chan struct{}]struct{})}
+	return NewWithHarness(db, authority, spa, nil, "")
+}
+
+func NewWithHarness(db *store.Store, authority string, spa http.Handler, code harness.Sessions, instanceKey string) http.Handler {
+	a := &api{store: db, feeds: make(map[chan struct{}]struct{}), code: code, instanceKey: instanceKey}
 	r := chi.NewRouter()
 	r.Use(localOnly(authority))
 	r.Route("/api/v1", func(r chi.Router) {
@@ -37,6 +45,9 @@ func New(db *store.Store, authority string, spa http.Handler) http.Handler {
 		r.Get("/tasks/{id}", a.task)
 		r.Patch("/tasks/{id}", a.updateTask)
 		r.Get("/tasks/{id}/activities", a.activities)
+		r.Get("/tasks/{id}/sessions", a.sessions)
+		r.Post("/tasks/{id}/start", a.startTask)
+		r.Post("/tasks/{id}/sessions", a.bindSession)
 		r.Get("/board/events", a.events)
 	})
 	r.Get("/*", func(w http.ResponseWriter, r *http.Request) {

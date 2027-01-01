@@ -6,6 +6,8 @@ Use the [interactive terracotta preview](docs/demiurge-terracotta-preview.html) 
 
 - **React + TypeScript + Vite** with plain CSS. Use CSS custom properties; no SCSS, Tailwind, or component library for the MVP.
 - Define all application color values in `web/src/theme.css`. Components consume named tokens by role. The preview is a design reference, not an application dependency.
+- Build reusable React components in `web/src/components/` for shared controls and patterns, such as buttons, form fields, badges, dialogs, task cards, and layout elements. Reuse them across screens so appearance, interaction, and accessibility remain consistent; extend a shared component rather than copying its styles or behavior.
+- Keep component styles tied to semantic tokens in `theme.css`; avoid introducing component-specific hardcoded color values. Add variants only for distinct, reusable roles or states.
 - Use a compact, keyboard-friendly light theme. Render visible focus with a 2 px outline and 3 px offset. Use text labels alongside status colors.
 
 ## Terracotta palette

@@ -15,7 +15,9 @@ import (
 	"time"
 
 	"github.com/daussho/demiurge/internal/config"
+	"github.com/daussho/demiurge/internal/harness"
 	"github.com/daussho/demiurge/internal/httpapi"
+	"github.com/daussho/demiurge/internal/opencode"
 	"github.com/daussho/demiurge/internal/store"
 	"github.com/daussho/demiurge/web"
 )
@@ -65,9 +67,17 @@ func serve(ctx context.Context) error {
 		return err
 	}
 	defer db.Close()
+	var code harness.Sessions
+	instanceKey := os.Getenv("DEMI_OPENCODE_URL")
+	if instanceKey != "" {
+		code, err = opencode.New(instanceKey, os.Getenv("DEMI_OPENCODE_PASSWORD"))
+		if err != nil {
+			return err
+		}
+	}
 	server := &http.Server{
 		Addr:              config.Address,
-		Handler:           httpapi.New(db, config.Address, web.Handler()),
+		Handler:           httpapi.NewWithHarness(db, config.Address, web.Handler(), code, instanceKey),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		IdleTimeout:       60 * time.Second,

@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	sq "github.com/Masterminds/squirrel"
 	"github.com/pressly/goose/v3"
@@ -66,6 +67,8 @@ type Activity struct {
 }
 
 func Open(ctx context.Context, path string) (*Store, error) {
+	_, statErr := os.Stat(path)
+	existed := statErr == nil
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
 		return nil, err
@@ -88,6 +91,13 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	}
 	provider, err := goose.NewProvider(goose.DialectSQLite3, db, migrationFiles)
 	if err == nil {
+		var pending bool
+		pending, err = provider.HasPending(ctx)
+		if err == nil && existed && pending {
+			err = backup(ctx, db, path)
+		}
+	}
+	if err == nil {
 		_, err = provider.Up(ctx)
 	}
 	if err != nil {
@@ -95,6 +105,40 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		return nil, err
 	}
 	return &Store{db: db}, nil
+}
+
+func backup(ctx context.Context, db *sql.DB, path string) error {
+	name := fmt.Sprintf("%s.before-migration-%s", path, time.Now().UTC().Format("20060102T150405.000000000"))
+	file, err := os.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	if err = file.Close(); err != nil {
+		return err
+	}
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	return conn.Raw(func(raw any) error {
+		source, ok := raw.(interface {
+			NewBackup(string) (*sqlite.Backup, error)
+		})
+		if !ok {
+			return errors.New("SQLite backup is unavailable")
+		}
+		b, err := source.NewBackup(name)
+		if err != nil {
+			return err
+		}
+		_, stepErr := b.Step(-1)
+		finishErr := b.Finish()
+		if stepErr != nil {
+			return stepErr
+		}
+		return finishErr
+	})
 }
 
 func (s *Store) Close() error { return s.db.Close() }
