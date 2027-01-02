@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { apiPrefix, request } from './api';
 import { Button, Dialog, Field } from './components/ui';
+import { SessionSheet } from './components/SessionSheet';
 import { BoardPage } from './pages/BoardPage';
 import { TaskDetailPage } from './pages/TaskDetailPage';
 import { type Activity, type Editor, type Harness, type Lifecycle, type Project, type Session, type SessionStatus, type Task, type Workspace } from './types';
@@ -37,6 +38,7 @@ function App() {
   const [error, setError] = useState('');
   const [dialogError, setDialogError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [viewer, setViewer] = useState<{ session: Session; taskID: number; title: string; url: string } | null>(null);
   const [revision, setRevision] = useState(0);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -162,20 +164,13 @@ function App() {
 
   async function sessionAction(path: string, data?: unknown, openAfter = false) {
     setError('');
-    const viewer = openAfter ? window.open('about:blank', '_blank') : null;
-    if (openAfter && !viewer) {
-      setError('The browser blocked the new tab. Allow pop-ups and try again.');
-      return;
-    }
-    if (viewer) viewer.opener = null;
     setBusy(true);
     try {
       const result = await request<Session>(path, 'POST', data);
-      if (viewer) await navigateViewer(result, viewer);
+      if (openAfter && task) await openViewer(result, task.id, task.title);
       setSessionID('');
       setRevision(value => value + 1);
     } catch (err) {
-      viewer?.close();
       setError((err as Error).message);
       setRevision(value => value + 1);
     } finally {
@@ -192,28 +187,39 @@ function App() {
     }
   }
 
-  async function navigateViewer(session: Session, viewer: Window) {
-    const result = await request<{ url: string }>(`/tasks/${task!.id}/sessions/${session.id}/viewer`, 'POST');
+  async function viewerURL(session: Session, selectedTaskID: number) {
+    const result = await request<{ url: string }>(`/tasks/${selectedTaskID}/sessions/${session.id}/viewer`, 'POST');
     const target = new URL(result.url);
     if (target.origin !== new URL(session.instance_key).origin || target.pathname !== '/' ||
       target.searchParams.get('session') !== session.external_id ||
       !new URLSearchParams(target.hash.slice(1)).get('pair')) {
       throw new Error('Invalid viewer URL.');
     }
-    viewer.location.replace(target.href);
+    return target.href;
   }
 
-  async function openViewer(session: Session) {
-    const viewer = window.open('about:blank', '_blank');
-    if (!viewer) {
+  async function openViewer(session: Session, selectedTaskID = task!.id, title = task!.title) {
+    setError('');
+    try {
+      const url = await viewerURL(session, selectedTaskID);
+      setViewer({ session, taskID: selectedTaskID, title, url });
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }
+
+  async function openViewerTab(session: Session, selectedTaskID: number) {
+    setError('');
+    const tab = window.open('about:blank', '_blank');
+    if (!tab) {
       setError('The browser blocked the new tab. Allow pop-ups and try again.');
       return;
     }
-    viewer.opener = null;
+    tab.opener = null;
     try {
-      await navigateViewer(session, viewer);
+      tab.location.replace(await viewerURL(session, selectedTaskID));
     } catch (err) {
-      viewer.close();
+      tab.close();
       setError((err as Error).message);
     }
   }
@@ -302,6 +308,8 @@ function App() {
         onRetryDecision={session => void retryDecision(session)} onOpenViewer={session => void openViewer(session)}
         onSelectedHarness={setSelectedHarness} onSessionID={setSessionID} />}
     </div>
+    {viewer && <SessionSheet title={viewer.title} url={viewer.url} error={error} onClose={() => { setViewer(null); setError(''); }}
+      onOpenTab={() => void openViewerTab(viewer.session, viewer.taskID)} />}
     <Dialog ref={dialog} aria-labelledby="editor-title" onCancel={event => { if (busy) event.preventDefault(); }}>
       <form key={editor} onSubmit={create}>
         <h2 id="editor-title">{editor === 'task' ? 'Quick Capture' : `New ${editor}`}</h2>

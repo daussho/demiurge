@@ -69,6 +69,18 @@ input, select, textarea { min-width: 0; }
 textarea { resize: vertical; }
 dialog { width: min(400px, calc(100% - 30px)); border: 1px solid var(--line); border-radius: 12px; padding: 18px; background: var(--paper); color: var(--ink); }
 dialog::backdrop { background: var(--overlay); }
+.session-sheet { position: fixed; inset: auto 0 0; width: min(1500px, calc(100% - 32px)); max-width: none; height: 92dvh; max-height: none; margin: auto auto 0; padding: 0; overflow: hidden; border-radius: 12px 12px 0 0; }
+.session-sheet[open] { display: flex; flex-direction: column; }
+.session-sheet.expanded { inset: 0; width: 100%; height: 100dvh; margin: 0; border-radius: 0; }
+.session-sheet-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+.session-sheet-header h2 { overflow-wrap: anywhere; }
+.session-sheet-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.session-sheet iframe { flex: 1; width: 100%; min-height: 0; border: 0; background: var(--paper); }
+@media (max-width: 600px) {
+  .session-sheet { inset: 0; width: 100%; height: 100dvh; margin: 0; border-radius: 0; }
+  .session-sheet-header { align-items: flex-start; padding: 8px; }
+  .session-sheet-expand { display: none; }
+}
 .error { background: var(--error-bg); color: var(--error-ink); padding: 8px 12px; }
 .toast-region { position: fixed; z-index: 20; top: 68px; right: 16px; display: grid; gap: 8px; width: min(360px, calc(100vw - 32px)); pointer-events: none; }
 .session-toast { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-left: 4px solid var(--done-ink); border-radius: 10px; color: var(--ink); background: var(--paper); box-shadow: 0 8px 28px var(--shadow); pointer-events: auto; animation: toast-in 180ms ease-out; }
